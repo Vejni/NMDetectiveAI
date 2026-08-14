@@ -30,44 +30,43 @@ DMS_DIR = RAW_DATA_DIR / "DMS"
 DATASETS = {
     'atp7a_50nt': {
         'file': 'ATP7A_50nts.csv',
-        'title': 'ATP7A\nPenultimate exon',
+        'title': 'Penultimate exon DMS\nexperiment (ATP7A)',
         'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr'],  # Only 2 replicates
+        'count_cols': ['count_e1_s1', 'count_e2_s1'],
         'position': (0, 0)
     },
     'brca1_50nt': {
         'file': 'brca1_50ntss.csv',
-        'title': 'BRCA1\nPenultimate exon',
+        'title': 'Penultimate exon DMS\nexperiment (BRCA1)',
         'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
-        'position': (1, 0)
-    },
-    'atp7a_spr': {
-        'file': 'ATP7A_SPR.csv',
-        'title': 'ATP7A\nStart proximal',
-        'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
+        'count_cols': ['count_e1_s1', 'count_e2_s1', 'count_e3_s1'],
         'position': (0, 1)
     },
     'brca1_spr': {
         'file': 'BRCA1_SPR.csv',
-        'title': 'BRCA1\nStart proximal',
+        'title': 'Start proximal DMS\nexperiment (BRCA1)',
         'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
-        'position': (1, 1)
-    },
-    'genes_139': {
-        'file': 'genes_139.csv',
-        'title': '128 genes\nStart proximal',
-        'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
-        'position': (0, 2)
+        'count_cols': ['count_e1_s1', 'count_e2_s1', 'count_e3_s1'],
+        'position': (0, 3)
     },
     'long_exon': {
         'file': 'ONT_tbl.csv',
-        'title': 'Long exon',
+        'title': 'Long exon DMS\nexperiment (BRCA1)',
         'fitness_cols': ['fitness_r1', 'fitness_r2', 'fitness_r3'],
-        'position': (1, 2)
+        'count_cols': None,
+        'position': (0, 2)
     }
 }
 
 # Color palette for replicate comparisons
 COLORS = ['#fb731d', '#4e79a7', '#59a14f']  # Orange, Blue, Green
+
+
+def get_replicate_label(column_name: str) -> str:
+    """Return the replicate identifier from a fitness column name."""
+    if '_r' in column_name:
+        return column_name.rsplit('_r', 1)[1]
+    return column_name.split('fitness', 1)[1].split('_', 1)[0]
 
 
 def filter_high_error_genes(
@@ -116,9 +115,12 @@ def load_dataset(dataset_name: str) -> pd.DataFrame:
         if col not in df.columns:
             raise ValueError(f"Column {col} not found in {file_path}")
     
-    # For multi-gene datasets, remove genes with high measurement error
+    # For multi-gene datasets, keep only quality genes when annotation is present
     if dataset_name == 'genes_139':
-        df = filter_high_error_genes(df)
+        if 'quality_genes' in df.columns:
+            df = df[df['quality_genes'] == 'good'].copy()
+        else:
+            df = filter_high_error_genes(df)
     
     # Drop rows with missing fitness values
     df_clean = df.dropna(subset=config['fitness_cols'])
@@ -127,7 +129,12 @@ def load_dataset(dataset_name: str) -> pd.DataFrame:
     return df_clean
 
 
-def calculate_pairwise_correlations(df: pd.DataFrame, fitness_cols: list) -> list:
+def calculate_pairwise_correlations(
+    df: pd.DataFrame,
+    fitness_cols: list,
+    count_cols: list | None = None,
+    min_count: int = 10,
+) -> list:
     """
     Calculate all pairwise Spearman correlations between replicates.
     
@@ -147,6 +154,8 @@ def calculate_pairwise_correlations(df: pd.DataFrame, fitness_cols: list) -> lis
             
             # Get data for both replicates (drop any remaining NAs)
             mask = df[col1].notna() & df[col2].notna()
+            if count_cols is not None:
+                mask &= (df[count_cols[i]] > min_count) & (df[count_cols[j]] > min_count)
             x = df.loc[mask, col1].values
             y = df.loc[mask, col2].values
             
@@ -171,39 +180,52 @@ def calculate_pairwise_correlations(df: pd.DataFrame, fitness_cols: list) -> lis
 
 
 def plot_interreplicate_grid():
-    """
-    Create 2x3 grid of interreplicate correlation plots.
-    """
-    logger.info("Creating interreplicate correlation figure")
-    
-    # Create figure with 2 rows, 3 columns
-    fig, axes = plt.subplots(2, 3, figsize=(18, 12))
-    
-    # Store all correlation results for summary table
+    """Create the full replicate-pair grid for FigS5a."""
+    logger.info("Creating full interreplicate correlation figure")
+    n_rows = 2
+    fig, axes = plt.subplots(
+        n_rows, len(DATASETS), figsize=(12, 5.5), squeeze=False,
+        sharex='col', sharey='col',
+        gridspec_kw={'wspace': 0.08, 'hspace': 0.16},
+    )
     all_results = []
-    
-    # Plot each dataset
+    panel_data = {}
+
     for dataset_name, config in DATASETS.items():
-        row, col = config['position']
-        ax = axes[row, col]
-        
-        # Load data
+        col = config['position'][1]
         df = load_dataset(dataset_name)
-        
-        # Calculate pairwise correlations
-        correlations = calculate_pairwise_correlations(df, config['fitness_cols'])
-        
-        # Plot each pairwise comparison
-        for i, corr in enumerate(correlations):
-            color = COLORS[i % len(COLORS)]
-            alpha = 0.5 if len(correlations) > 1 else 0.6
-            
-            # Scatter plot
-            ax.scatter(corr['x'], corr['y'], 
-                      c=color, alpha=alpha, s=20, 
-                      label=f"ρ = {corr['spearman_rho']:.3f}")
-            
-            # Store results for table
+        correlations = calculate_pairwise_correlations(
+            df, config['fitness_cols'], config['count_cols']
+        )
+        pairs_to_plot = correlations if len(config['fitness_cols']) == 2 else correlations[1:]
+        for row, corr in enumerate(pairs_to_plot):
+            ax = axes[row, col]
+            ax.hexbin(corr['x'], corr['y'], gridsize=35, cmap='viridis',
+                      bins='log', mincnt=1, linewidths=0)
+            lims = [
+                min(ax.get_xlim()[0], ax.get_ylim()[0]),
+                max(ax.get_xlim()[1], ax.get_ylim()[1]),
+            ]
+            ax.plot(lims, lims, 'k--', alpha=0.5, zorder=2, linewidth=1)
+            ax.set_aspect('equal', adjustable='box')
+            rep1 = get_replicate_label(corr['rep1'])
+            rep2 = get_replicate_label(corr['rep2'])
+            if row == 0:
+                ax.set_title(config['title'], fontsize=9, fontweight='bold', pad=4)
+            if row == n_rows - 1:
+                ax.set_xlabel('RNA abundance', fontsize=10, fontweight='bold')
+            if col == 0:
+                ax.set_ylabel('RNA abundance', fontsize=10, fontweight='bold')
+            else:
+                ax.tick_params(axis='y', labelleft=False)
+            ax.text(
+                0.04, 0.96,
+                f'R{rep1} × R{rep2}\nρ = {corr["spearman_rho"]:.3f}\nn = {corr["n_points"]}',
+                transform=ax.transAxes, ha='left', va='top', fontsize=8,
+                bbox={'facecolor': 'white', 'alpha': 0.75, 'edgecolor': 'none', 'pad': 2},
+            )
+            ax.grid(alpha=0.3, linestyle=':')
+            ax.tick_params(axis='both', labelsize=8)
             all_results.append({
                 'dataset': dataset_name,
                 'title': config['title'].replace('\n', ' '),
@@ -211,41 +233,27 @@ def plot_interreplicate_grid():
                 'n_points': corr['n_points'],
                 'spearman_rho': corr['spearman_rho'],
                 'r_squared': corr['r_squared'],
-                'p_value': corr['p_value']
+                'p_value': corr['p_value'],
             })
-        
-        # Add diagonal line
-        lims = [
-            min(ax.get_xlim()[0], ax.get_ylim()[0]),
-            max(ax.get_xlim()[1], ax.get_ylim()[1])
-        ]
-        ax.plot(lims, lims, 'k--', alpha=0.3, zorder=0, linewidth=1)
-        
-        # Set equal aspect ratio
-        ax.set_aspect('equal', adjustable='box')
-        
-        # Labels and title
-        ax.set_xlabel('Replicate 1 fitness', fontsize=14)
-        ax.set_ylabel('Replicate 2 fitness', fontsize=14)
-        ax.set_title(config['title'], fontsize=16, fontweight='bold')
-        
-        # Legend
-        ax.legend(loc='upper left', fontsize=12, framealpha=0.9)
-        
-        # Grid
-        ax.grid(alpha=0.3, linestyle=':')
-        
-        # Tick label size
-        ax.tick_params(axis='both', labelsize=12)
-        
+            panel_data[f'{dataset_name}_{row + 1}'] = pd.DataFrame({
+                'replicate_1_fitness': corr['x'],
+                'replicate_2_fitness': corr['y'],
+            })
         logger.info(f"  {dataset_name}: {len(correlations)} pairwise comparisons")
-    
-    plt.tight_layout()
-    
-    # Create summary table
-    results_df = pd.DataFrame(all_results)
-    
-    return fig, results_df
+
+    # ATP7A has only two replicates, so its second-row cell is unavailable.
+    for row in (1,):
+        empty_axis = axes[row, DATASETS['atp7a_50nt']['position'][1]]
+        empty_axis.plot((0.08, 0.92), (0.08, 0.92), transform=empty_axis.transAxes,
+                        color='0.45', linewidth=2.0, clip_on=False)
+        empty_axis.plot((0.08, 0.92), (0.92, 0.08), transform=empty_axis.transAxes,
+                        color='0.45', linewidth=2.0, clip_on=False)
+        empty_axis.text(0.5, 0.5, 'Not available', transform=empty_axis.transAxes,
+                        ha='center', va='center', fontsize=9, color='0.35')
+
+    fig.subplots_adjust(left=0.08, right=0.99, bottom=0.08, top=0.92,
+                        wspace=0.04, hspace=0.14)
+    return fig, pd.DataFrame(all_results), panel_data
 
 
 def main(
@@ -264,15 +272,17 @@ def main(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
+        source_data_ext=".xlsx",
     )
     logger.info("Starting DMS interreplicate correlation analysis")
     
-    # Create and save figure + source data
-    fig, results_df = plot_interreplicate_grid()
-    
-    # Save source data
+    fig, results_df, panel_data = plot_interreplicate_grid()
+
     paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-    results_df.to_csv(paths.source_data, index=False)
+    with pd.ExcelWriter(paths.source_data, engine='openpyxl') as writer:
+        for panel_name, panel_df in panel_data.items():
+            panel_df.to_excel(writer, sheet_name=panel_name[:31], index=False)
+        results_df.to_excel(writer, sheet_name='Summary_Statistics', index=False)
     logger.info(f"Source data saved to {paths.source_data}")
     
     # Save figure

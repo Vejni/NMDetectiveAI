@@ -192,9 +192,11 @@ def extract_long_exon_predictions(predictions_df, long_exons, utr5_offset=0):
         if len(exon_df) > 0:
             # Add exon metadata (CDS coordinates)
             exon_df['exon_idx'] = exon_idx
+            exon_df['cds_exon_number'] = exon_idx
             exon_df['exon_start'] = exon_start
             exon_df['exon_end'] = exon_end
             exon_df['exon_length'] = exon_length
+            exon_df['cds_exon_length_nt'] = exon_length
             
             exon_predictions[exon_idx] = exon_df
     
@@ -373,7 +375,9 @@ def process_all_transcripts(gw_dir, output_dir, min_length=400):
                     'gene_name': gene_name,
                     'transcript_id': transcript_id,
                     'exon_idx': int(exon_idx),
+                    'cds_exon_number': int(exon_idx),
                     'exon_length': int(exon_df['exon_length'].iloc[0]),
+                    'cds_exon_length_nt': int(exon_df['cds_exon_length_nt'].iloc[0]),
                     'exon_start': int(exon_df['exon_start'].iloc[0]),
                     'exon_end': int(exon_df['exon_end'].iloc[0]),
                     'n_points': len(x)

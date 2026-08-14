@@ -15,6 +15,8 @@ from NMD.data.transcripts import (
     seq_to_oh,
     create_cds_track,
     create_splice_track,
+    load_mane_select_transcript_ids,
+    select_mane_or_longest_coding_transcript,
 )
 from NMD.utils import loess_smooth, prepare_for_interp
 from NMD.plots import (
@@ -116,6 +118,12 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
 
     # 1. Filtering
     dms = pd.read_csv("/g/strcombio/fsupek_franklin/mveiner/Projects/NMD/data/raw/DMS/SP.csv")
+    if "quality_genes" in dms.columns:
+        before_quality_filter = len(dms)
+        dms = dms[dms["quality_genes"] == "good"].copy()
+        logger.info(
+            f"Keeping quality genes only: {len(dms)} / {before_quality_filter} rows"
+        )
 
     dms["PTCposition_nt"] = dms["PTCposition"] * 3
 
@@ -156,25 +164,37 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
     logger.info(f"Number of genes left: {len(dms.gene.unique())}")
     logger.info(f"Number of variants left: {len(dms)}")
 
-    # 3. ensembl id map and MANE
+    # 3. Ensembl gene ID map
     gene_map = pd.read_csv("/g/strcombio/fsupek_franklin/mveiner/Projects/NMD/data/raw/annotations/ensembl_v88_gene_transcript_genesymbol.txt", sep="\t", header=0)[["gene_id","gene_name"]].drop_duplicates()
     dms = dms.merge(gene_map, left_on='gene', right_on="gene_name", how='left')
 
-    # 4. Get gene CDS + UTR sequences from gencode
+    # 4. Get gene CDS + UTR sequences from GENCODE using MANE Select
+    # when available in the frozen MANE v1.0 mapping.
     genome = Genome(GENCODE_VERSION)
+    mane_transcript_ids = load_mane_select_transcript_ids()
     indices_to_drop, data, chrs = [], [], []
+    transcript_ids = []
+    transcript_selection = []
+    selected_transcripts = {}
     for idx, row in tqdm(dms.iterrows(), total=len(dms)):
         nt_seq = row.nt_seq.upper()
-        trs = genome.genes[row.gene_id].transcripts
-        # pick the longest transcript with a CDS
-        tr_obj = None
-        max_cds_length = 0
-        for tr in trs:
-            if tr.cdss is not None:
-                cds_length = sum([len(x) for x in tr.cdss])
-                if cds_length > max_cds_length:
-                    max_cds_length = cds_length
-                    tr_obj = tr
+        if pd.isna(row.gene_id):
+            logger.warning(f"No Ensembl gene ID found for {row.gene} at index {idx}, skipping...")
+            indices_to_drop.append(idx)
+            continue
+
+        if row.gene_id not in selected_transcripts:
+            try:
+                gene_obj = genome.genes[row.gene_id]
+            except KeyError:
+                logger.warning(f"Gene ID {row.gene_id} for {row.gene} not found in GENCODE, skipping...")
+                selected_transcripts[row.gene_id] = (None, "no_gene")
+            else:
+                selected_transcripts[row.gene_id] = select_mane_or_longest_coding_transcript(
+                    gene_obj,
+                    mane_transcript_ids,
+                )
+        tr_obj, selection_source = selected_transcripts[row.gene_id]
         
         # skip gene if no transcript with cdss found or it has < 2 coding exons, or is < 300nt long
         if (tr_obj is None):
@@ -191,8 +211,6 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
             logger.warning(f"Transcript {tr_obj.id} for gene {row.gene} has CDS length < 300nt, skipping...")
             indices_to_drop.append(idx)
             continue
-
-        chrs.append(tr_obj.chrom)
 
         # Check if PTC position falls in the last exon
         # Calculate PTC position in transcript coordinates
@@ -242,11 +260,15 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
         ohe[mut_start:mut_end] = mut_ohe
         six_track = np.concatenate([ohe, cds_track[:, None], splice_track[:, None]], axis=1)
         data.append(six_track)
+        chrs.append(tr_obj.chrom)
+        transcript_ids.append(tr_obj.id)
+        transcript_selection.append(selection_source)
 
-    # add tag for rows questioned in the above loop and drop them later
-    dms["no_seq"] = False
-    dms.loc[indices_to_drop, "no_seq"] = True
+    # Keep metadata aligned with the encoded sequence list.
+    dms = dms.drop(index=indices_to_drop).reset_index(drop=True)
     dms["chr"] = chrs
+    dms["transcript_id"] = transcript_ids
+    dms["transcript_selection"] = transcript_selection
 
     # 6. Plot comparison of distributions
     plot_output_dir = FIGURES_DIR / "data" / "DMS"

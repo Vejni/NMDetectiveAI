@@ -99,6 +99,7 @@ def process_data():
                 'gene_name': [gene_name],
                 'transcript_id': [transcript_id],
                 'exon_idx': [exon_idx],
+                'cds_exon_number': [exon_idx],
                 'exon_length': [exon_length],
                 'ptc_position_normalized': [x_norm],
                 'NMD_efficiency': [y_smooth]
@@ -171,7 +172,7 @@ def plot_extreme_examples(extreme_data):
             
             ax.scatter(x, y, color=color, s=15, alpha=0.6, zorder=2)
             ax.plot(x, y, color=color, linewidth=2, alpha=0.9, zorder=3,
-                   label=f'{gene} ex{exon} ({int(length)} nt)')
+                    label=f'{gene} CDS ex{exon} ({int(length)} nt)')
             
             global_ymin = min(global_ymin, y.min())
             global_ymax = max(global_ymax, y.max())

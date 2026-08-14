@@ -34,6 +34,10 @@ from NMD.modeling.SequenceDataset import SequenceDataset
 from NMD.modeling.features import setup_data
 from NMD.utils import load_model
 from NMD.modeling.TrainerConfig import TrainerConfig
+from NMD.data.transcripts import (
+    load_mane_select_transcript_ids,
+    select_mane_or_longest_coding_transcript,
+)
 from torch.utils.data import DataLoader
 
 
@@ -44,7 +48,7 @@ from torch.utils.data import DataLoader
 # Model and data paths
 SCRIPT_NAME = "start_prox_predictions"
 
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 DMS_SP_FILE = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
 PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 
@@ -88,14 +92,15 @@ def load_gene_transcript_mapping():
     return mapping
 
 
-def get_transcript_for_gene(genome, gene_name, gene_id_mapping):
+def get_transcript_for_gene(genome, gene_name, gene_id_mapping, mane_transcript_ids):
     """
-    Get the first valid transcript for a gene that has CDS.
+    Get the MANE Select transcript for a gene, with a coding fallback.
     
     Args:
         genome: Genome object
         gene_name: Gene name
         gene_id_mapping: Dictionary mapping gene names to Ensembl IDs
+        mane_transcript_ids: MANE Select transcript IDs keyed by gene name
         
     Returns:
         Tuple of (gene_object, transcript_object) or (None, None) if not found
@@ -112,13 +117,16 @@ def get_transcript_for_gene(genome, gene_name, gene_id_mapping):
         logger.warning(f"Gene ID {gene_id} for {gene_name} not found in genome")
         return None, None
     
-    # Find first transcript with CDS
-    for transcript in gene_obj.transcripts:
-        if transcript.cdss and len(transcript.cdss) > 0:
-            return gene_obj, transcript
-    
-    logger.warning(f"No transcripts with CDS found for {gene_name}")
-    return None, None
+    transcript, selection_source = select_mane_or_longest_coding_transcript(
+        gene_obj,
+        mane_transcript_ids,
+    )
+    if transcript is None:
+        logger.warning(f"No transcripts with CDS found for {gene_name}")
+        return None, None
+
+    logger.info(f"Using {selection_source} transcript for {gene_name}: {transcript.id}")
+    return gene_obj, transcript
 
 
 def compute_features_for_ptc_positions(transcript, ptc_positions):
@@ -289,6 +297,7 @@ def process_data(source_data_path=None, regenerate=True):
     
     # Load gene to transcript mapping
     gene_id_mapping = load_gene_transcript_mapping()
+    mane_transcript_ids = load_mane_select_transcript_ids()
     logger.info(f"Loaded gene ID mapping for {len(gene_id_mapping)} genes")
     
     all_data = []
@@ -297,7 +306,12 @@ def process_data(source_data_path=None, regenerate=True):
         logger.info(f"\nProcessing {gene_name}...")
 
         # Get gene and transcript objects
-        gene_obj, transcript = get_transcript_for_gene(genome, gene_name, gene_id_mapping)
+        gene_obj, transcript = get_transcript_for_gene(
+            genome,
+            gene_name,
+            gene_id_mapping,
+            mane_transcript_ids,
+        )
         if transcript is None:
             logger.warning(f"Skipping {gene_name} - no valid transcript found")
             continue

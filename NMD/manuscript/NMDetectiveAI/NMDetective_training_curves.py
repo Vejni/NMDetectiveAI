@@ -28,7 +28,7 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "NMDetective_training_curves"
 
 # Data paths
-DATA_FILE = INTERIM_DATA_DIR / "training" / "wandb_export_2026-01-19T14_58_48.290+01_00.csv"
+DATA_FILE = INTERIM_DATA_DIR / "training" / "wandb_export_2026-08-05T15_33_54.126+02_00.csv"
 
 # Smoothing parameter (sigma for gaussian filter)
 SMOOTHING_SIGMA = 1.0  # Adjust to control smoothness of curves
@@ -83,8 +83,8 @@ def process_data():
     # Extract relevant columns and rename for clarity
     df_processed = pd.DataFrame({
         'step': df['Step'],
-        # NMDetectiveAI (astral-sweep-11)
-        'nmdetective_ai_val_correlation': df['astral-sweep-11 - val_correlation'],
+        # NMDetectiveAI
+        'nmdetective_ai_val_correlation': df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation'],
         # PTC_LP
         'ptc_lp_val_correlation': df['PTC_LP - val_correlation'],
         # PTC_from_random
@@ -93,12 +93,12 @@ def process_data():
     
     # Check if we should use smoothed columns (MIN/MAX)
     use_smoothed = False
-    if 'astral-sweep-11 - val_correlation__MIN' in df.columns:
+    if 'PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN' in df.columns:
         logger.info("Detected MIN/MAX columns for smoothing")
-        if not df['astral-sweep-11 - val_correlation'].equals(df['astral-sweep-11 - val_correlation__MIN']):
+        if not df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation'].equals(df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN']):
             use_smoothed = True
             logger.info("Using pre-smoothed MIN/MAX columns")
-            df_processed['nmdetective_ai_val_correlation_smooth'] = df['astral-sweep-11 - val_correlation__MIN']
+            df_processed['nmdetective_ai_val_correlation_smooth'] = df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN']
             df_processed['ptc_lp_val_correlation_smooth'] = df['PTC_LP - val_correlation__MIN']
             df_processed['ptc_random_val_correlation_smooth'] = df['PTC_from_random - val_correlation__MIN']
 

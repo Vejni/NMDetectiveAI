@@ -16,10 +16,11 @@ import subprocess
 import urllib.request
 import shutil
 import tempfile
+from typing import Optional
 
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
-from NMD.config import RAW_DATA_DIR, TABLES_DIR, MODELS_DIR, GENCODE_VERSION, PROCESSED_DATA_DIR, FIGURES_DIR, PROJ_ROOT
-from NMD.data.transcripts import find_transcript_by_gene_name, generate_penultimate_exon_ptc_sequences, generate_all_ptc_sequences, create_six_track_encoding_with_variant, create_six_track_encoding, get_exon_boundaries_in_cds
+from NMD.config import DEFAULT_MODEL_PATH, RAW_DATA_DIR, TABLES_DIR, MODELS_DIR, GENCODE_VERSION, PROCESSED_DATA_DIR, FIGURES_DIR, PROJ_ROOT
+from NMD.data.transcripts import find_transcript_by_gene_name, generate_penultimate_exon_ptc_sequences, generate_all_ptc_sequences, create_six_track_encoding_with_variant, create_six_track_encoding, get_exon_boundaries_in_cds, load_mane_select_transcript_ids, select_mane_or_longest_coding_transcript
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
 from NMD.utils import load_model, collate_fn
@@ -147,8 +148,11 @@ def predict_transcript_ptcs(gene_name=None, transcript_id=None, transcript_idx=N
         gene_name (str, optional): Name of the gene (required if transcript_id not provided)
         transcript_id (str, optional): Transcript ID (e.g., ENST00000012345 or ENST00000012345.7)
                                      Will match based on base ID before the dot
-        transcript_idx (int): Index of transcript to use when using gene_name (default: 0 for first transcript)
-        model_path (str): Path to the trained model (if None, uses default setup)
+        transcript_idx (int, optional): Explicit index of the transcript to use
+            with ``gene_name``. If omitted, uses the MANE Select transcript
+            when available, otherwise the longest coding transcript.
+        model_path (str): Path to the trained model. If omitted, uses the
+            finetuned production checkpoint.
         max_positions (int): Maximum number of PTC positions to generate
         stop_codon (str): Stop codon to insert (default: "TAG")
         gencode_version (str): GENCODE version to use for genome initialization
@@ -165,25 +169,45 @@ def predict_transcript_ptcs(gene_name=None, transcript_id=None, transcript_idx=N
     if transcript_id is not None:
         # Find transcript by ID (match base ID before the dot)
         transcript = genome.transcripts[transcript_id]
+        transcript_selection = "explicit_transcript_id"
         
         # Extract gene name from transcript for logging
         if gene_name is None:
             gene_name = transcript.gene.name if transcript.gene else "Unknown"
             
     else:
-        transcripts = find_transcript_by_gene_name(genome, gene_name)
-        if len(transcripts) <= transcript_idx:
-            raise ValueError(f"Transcript index {transcript_idx} not found for gene {gene_name}. Available: {len(transcripts)}")
-        transcript = transcripts[transcript_idx]
+        if transcript_idx is None:
+            genes = [gene for gene in genome.genes if gene.name == gene_name]
+            if not genes:
+                raise ValueError(f"No genes found for gene name {gene_name}.")
+            if len(genes) > 1:
+                logger.warning(
+                    f"Multiple genes found for {gene_name}; selecting MANE from {genes[0].id}."
+                )
+            mane_transcript_ids = load_mane_select_transcript_ids()
+            transcript, transcript_selection = select_mane_or_longest_coding_transcript(
+                genes[0],
+                mane_transcript_ids,
+            )
+            if transcript is None:
+                raise ValueError(f"No coding transcript found for gene {gene_name}.")
+        else:
+            transcripts = find_transcript_by_gene_name(genome, gene_name)
+            if len(transcripts) <= transcript_idx:
+                raise ValueError(
+                    f"Transcript index {transcript_idx} not found for gene {gene_name}. "
+                    f"Available: {len(transcripts)}"
+                )
+            transcript = transcripts[transcript_idx]
+            transcript_selection = f"transcript_index_{transcript_idx}"
     
     # Setup model
     config = TrainerConfig()
     model, _, _, _, device = _setup_model(config)
     
-    if model_path:
-        load_model(model, model_path, device=device)
-    else:
-        logger.warning("No model path provided, predicting with default weights")
+    model_path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
+    load_model(model, model_path, device=device)
+    logger.info(f"Loaded model from {model_path}")
     
     model.eval()
     
@@ -218,6 +242,7 @@ def predict_transcript_ptcs(gene_name=None, transcript_id=None, transcript_idx=N
         'predictions': predictions,
         'stop_codon': stop_codon,
         'num_ptcs': len(predictions),
+        'transcript_selection': transcript_selection,
         'transcript_info': {
             'cds_length': sum(len(exon) for exon in transcript.cdss) if transcript.cdss else 0,
             'num_exons': len(transcript.exons),
@@ -232,7 +257,7 @@ def predict_transcript_ptcs(gene_name=None, transcript_id=None, transcript_idx=N
 def plot_transcript_predictions(
     gene_name: str = None,
     transcript_id: str = None,
-    transcript_idx: int = 0,
+    transcript_idx: Optional[int] = None,
     model_path: str = None,
     sigma: float = 1.0,
     output_dir: Path = None,
@@ -251,7 +276,7 @@ def plot_transcript_predictions(
         gene_name=gene_name,
         transcript_id=transcript_id,
         transcript_idx=transcript_idx,
-        model_path=model_path if model_path else MODELS_DIR / "NMDetectiveAI.pt",
+        model_path=model_path if model_path else MODELS_DIR / "NMDetectiveAI_fin.pt",
         max_positions=None,
         gencode_version=gencode_version
     )
@@ -260,6 +285,7 @@ def plot_transcript_predictions(
     gene_name_result = results['gene_name']
     ptc_positions = results['ptc_positions']
     predictions = results['predictions']
+    transcript_selection = results['transcript_selection']
 
     logger.info(f"Generated {len(predictions)} predictions for {gene_name_result} ({transcript_id_full})")
 
@@ -272,6 +298,7 @@ def plot_transcript_predictions(
         df = pd.DataFrame({
             "gene_name": gene_name_result,
             "transcript_id": transcript_id_full,
+            "transcript_selection": transcript_selection,
             "ptc_position": ptc_positions,
             "prediction": predictions,
         })
@@ -308,28 +335,33 @@ def plot_transcript_predictions(
 def generate_all_mane_predictions(gencode_version: str = GENCODE_VERSION):
     """
     Generate genome-wide PTC predictions for all genes and save predictions as CSV.
-    Selects the best transcript per gene (prefers transcripts with complete CDS annotations).
+    Uses the MANE Select transcript whenever it is available in the selected
+    GENCODE release; otherwise, uses the longest coding transcript and records
+    that fallback in the output.
     """
     logger.info("Starting genome-wide PTC prediction generation")
 
     # Initialize genome
     genome = Genome(gencode_version)
-    output_dir = TABLES_DIR / "GW_2"
+    output_dir = TABLES_DIR / "GW"
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    # Filter for protein-coding genes only
-    gene_names = [
-        gene.name for gene in genome.genes 
+    # Filter for protein-coding genes only and resolve MANE IDs by stable
+    # Ensembl transcript ID against this GENCODE release.
+    genes = [
+        gene for gene in genome.genes
         if gene.name is not None and gene.type == 'protein_coding'
     ]
-    logger.info(f"Found {len(gene_names)} protein-coding genes in the genome")
+    mane_transcript_ids = load_mane_select_transcript_ids()
+    logger.info(f"Found {len(genes)} protein-coding genes in the genome")
 
     processed_genes = 0
     skipped_genes = 0
     saved_files = 0
     already_exists = 0
 
-    for gene_name in tqdm(gene_names, desc="Processing genes"):
+    for gene in tqdm(genes, desc="Processing genes"):
+        gene_name = gene.name
         # Check if prediction file already exists for this gene
         # We need to check all possible transcript files for this gene
         # Use a pattern to find any existing file for this gene
@@ -342,24 +374,14 @@ def generate_all_mane_predictions(gencode_version: str = GENCODE_VERSION):
         # Find the best transcript for this gene
         try:
             logger.info(f"Processing gene {gene_name}...")
-            transcripts = find_transcript_by_gene_name(genome, gene_name)
-            
-            # Prefer transcripts with CDS information
-            transcripts_with_cds = [
-                tr for tr in transcripts 
-                if tr.cdss is not None and len(tr.cdss) > 0
-            ]
-            
-            if not transcripts_with_cds:
+            best_transcript, transcript_selection = select_mane_or_longest_coding_transcript(
+                gene,
+                mane_transcript_ids,
+            )
+            if best_transcript is None:
                 logger.warning(f"Skipping gene {gene_name}: no transcripts with CDS found")
                 skipped_genes += 1
                 continue
-            
-            # Select the transcript with the longest CDS
-            best_transcript = max(
-                transcripts_with_cds,
-                key=lambda tr: sum(len(interval) for interval in tr.cdss)
-            )
             
             # Calculate CDS length to check if it's reasonable
             cds_length = sum(len(interval) for interval in best_transcript.cdss)
@@ -375,7 +397,7 @@ def generate_all_mane_predictions(gencode_version: str = GENCODE_VERSION):
                 gene_name=gene_name,
                 transcript_id=best_transcript.id.split('.')[0],
                 transcript_idx=None,
-                model_path=MODELS_DIR / "NMDetectiveAI.pt",
+                model_path=MODELS_DIR / "NMDetectiveAI_fin.pt",
                 max_positions=None,
                 gencode_version=gencode_version
             )
@@ -405,6 +427,7 @@ def generate_all_mane_predictions(gencode_version: str = GENCODE_VERSION):
         df_trans['cds_length'] = transcript_info.get('cds_length', None)
         df_trans['num_exons'] = transcript_info.get('num_exons', None)
         df_trans['strand'] = transcript_info.get('strand', None)
+        df_trans['transcript_selection'] = transcript_selection
 
         # Sanitize filename: use gene_transcript and replace non-alphanum with underscore
         safe_name = f"{gene_name_result}_{transcript_id_full}"
@@ -458,7 +481,7 @@ def annotate_vcf_with_predictions(
     model, _, _, _, device = _setup_model(config)
     
     # Load model weights
-    model_path = MODELS_DIR / f"NMDetectiveAI.pt"
+    model_path = MODELS_DIR / "NMDetectiveAI_fin.pt"
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     
@@ -604,7 +627,7 @@ def annotate_gnomad_with_predictions(
     model, _, _, _, device = _setup_model(config)
     
     # Load model weights
-    model_path = MODELS_DIR / f"NMDetectiveAI.pt"
+    model_path = MODELS_DIR / "NMDetectiveAI_fin.pt"
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     
@@ -697,7 +720,10 @@ def annotate_gnomad_with_predictions(
     return 
 
 @app.command()
-def generate_penultimate_exon_mutations(all_transcripts: bool = False, model_name: str = "SP"):
+def generate_penultimate_exon_mutations(
+    all_transcripts: bool = False,
+    model_path: Path = MODELS_DIR / "NMDetectiveAI_fin.pt",
+):
     """
     Generate penultimate exon PTC predictions for all genes, inserting PTCs from 
     -100th codon to the last exon junction.
@@ -705,7 +731,7 @@ def generate_penultimate_exon_mutations(all_transcripts: bool = False, model_nam
     Args:
         all_transcripts (bool): If True, process all transcripts per gene.
                               If False, process only the first transcript per gene.
-        model_name (str): Name of the model to use ("PTC" or "DMS").
+        model_path: Path to the model checkpoint.
     """
     logger.info("Starting penultimate exon PTC prediction generation")
     
@@ -714,7 +740,6 @@ def generate_penultimate_exon_mutations(all_transcripts: bool = False, model_nam
     model, _, _, _, device = _setup_model(config)
     
     # Load model weights
-    model_path = MODELS_DIR / f"{model_name}.pt"
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     
@@ -729,55 +754,40 @@ def generate_penultimate_exon_mutations(all_transcripts: bool = False, model_nam
     output_dir = TABLES_DIR / "GW"
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    # Get all gene names
-    gene_names = [gene.name for gene in genome.genes if gene.name is not None]
-    logger.info(f"Found {len(gene_names)} genes in the genome")
+    genes = [
+        gene for gene in genome.genes
+        if gene.name is not None and gene.type == "protein_coding"
+    ]
+    mane_transcript_ids = load_mane_select_transcript_ids()
+    logger.info(f"Found {len(genes)} protein-coding genes in the genome")
     
     all_predictions = []
     processed_genes = 0
     skipped_genes = 0
 
-        # read MANE 
-    mane_map = pd.read_csv(RAW_DATA_DIR / "DMS/MANE_transcripts.tsv", sep="\t", header=0)
-    mane_dict = {
-        row.gene_name: row.transcript_id
-        for _, row in mane_map.iterrows()
-    }
-        
     # Process each gene
-    for gene_name in tqdm(gene_names, desc="Processing genes"):
+    for gene in tqdm(genes, desc="Processing genes"):
+        gene_name = gene.name
         # Select transcripts based on parameter
         if all_transcripts:
-            transcripts = find_transcript_by_gene_name(genome, gene_name)
+            transcripts = [transcript for transcript in gene.transcripts if transcript.cdss]
             # Process each transcript
             for transcript in transcripts:
-                _process_transcript_penultimate_exon(transcript, gene_name, model, device, all_predictions)
+                if _process_transcript_penultimate_exon(
+                    transcript, gene_name, model, device, all_predictions
+                ):
+                    processed_genes += 1
         else:
-            # Process MANE transcript if available, otherwise try transcripts one by one
-            processed_successfully = False
-            
-            if gene_name in mane_dict:
-                # Try MANE transcript first
-                mane_transcript_id = mane_dict[gene_name]
-                try:
-                    transcript = genome.transcripts[mane_transcript_id]
-                    if _process_transcript_penultimate_exon(transcript, gene_name, model, device, all_predictions):
-                        processed_successfully = True
-                except KeyError:
-                    logger.debug(f"MANE transcript {mane_transcript_id} not found in genome for {gene_name}")
-            
-            # If MANE transcript failed or not available, try other transcripts
-            if not processed_successfully:
-                transcripts = find_transcript_by_gene_name(genome, gene_name)
-                for transcript in transcripts:
-                    if _process_transcript_penultimate_exon(transcript, gene_name, model, device, all_predictions):
-                        processed_successfully = True
-                        break  # Successfully processed one transcript, move to next gene
-            
-            if not processed_successfully:
+            transcript, _ = select_mane_or_longest_coding_transcript(
+                gene, mane_transcript_ids
+            )
+            if transcript is None or not _process_transcript_penultimate_exon(
+                transcript, gene_name, model, device, all_predictions
+            ):
                 logger.warning(f"Failed to process any transcript for gene {gene_name}")
                 skipped_genes += 1
                 continue
+            processed_genes += 1
     
     logger.info(f"Processed {processed_genes} genes, skipped {skipped_genes} genes")
     logger.info(f"Generated {len(all_predictions)} total penultimate exon PTC predictions")
@@ -786,7 +796,10 @@ def generate_penultimate_exon_mutations(all_transcripts: bool = False, model_nam
     predictions_df = pd.DataFrame(all_predictions)
     
     # Save results as both CSV and pickle
-    output_filename_base = f"penultimate_exon_ptc_predictions_{model_name.lower()}_{'all' if all_transcripts else 'first'}_transcripts"
+    output_filename_base = (
+        f"penultimate_exon_ptc_predictions_{model_path.stem}_"
+        f"{'all' if all_transcripts else 'mane'}_transcripts"
+    )
     
     # Save as CSV
     csv_path = output_dir / f"{output_filename_base}.csv"

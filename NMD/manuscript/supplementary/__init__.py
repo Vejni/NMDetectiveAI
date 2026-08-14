@@ -13,6 +13,8 @@ from . import (
     SPreinit_ptc_curves_aug,
     context_downstream_trinuc,
     DMS_interreplicate_correlations_full,
+    DMS_PE_raw,
+    SP_all_NMDeff_Norm,
     gnomad_logodds_correlation,
 )
 
@@ -29,5 +31,7 @@ __all__ = [
     "SPreinit_ptc_curves_aug",
     "context_downstream_trinuc",
     "DMS_interreplicate_correlations_full",
+    "DMS_PE_raw",
+    "SP_all_NMDeff_Norm",
     "gnomad_logodds_correlation"
 ]

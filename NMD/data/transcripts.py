@@ -3,8 +3,11 @@ from genome_kit import Genome, Variant, VariantGenome
 from loguru import logger
 import numpy as np
 from tqdm import tqdm
+from pathlib import Path
+import gzip
+import re
 
-from NMD.config import GENCODE_VERSION
+from NMD.config import GENCODE_VERSION, LARGE_DATA_DIR
 
 # Source: https://github.com/bowang-lab/Orthrus/blob/main/nbs/start_here.ipynb
 revcomp = {"A": "T", "C": "G", "G": "C", "T": "A"}
@@ -78,6 +81,85 @@ def find_transcript_by_gene_name(genome, gene_name):
     for gene in genes:
         transcripts += gene.transcripts
     return transcripts
+
+
+def load_mane_select_transcript_ids(
+    mane_gtf_path: Path = Path(LARGE_DATA_DIR) / "MANE" / "MANE.GRCh38.v1.0.ensembl_genomic.gtf.gz",
+) -> dict[str, str]:
+    """Load MANE Select Ensembl transcript IDs keyed by gene symbol.
+
+    The returned IDs omit Ensembl version suffixes so they can be resolved
+    against the project's configured GENCODE release.
+    """
+    if not mane_gtf_path.exists():
+        logger.warning(f"MANE Select GTF not found: {mane_gtf_path}")
+        return {}
+
+    mane_transcripts = {}
+    with gzip.open(mane_gtf_path, "rt") as handle:
+        for line in handle:
+            if line.startswith("#"):
+                continue
+
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 9 or fields[2] != "transcript":
+                continue
+
+            attributes = fields[8]
+            if 'tag "MANE_Select"' not in attributes:
+                continue
+
+            transcript_match = re.search(r'transcript_id "([^".]+)', attributes)
+            gene_match = re.search(r'gene_name "([^"]+)"', attributes)
+            if transcript_match is not None and gene_match is not None:
+                mane_transcripts[gene_match.group(1)] = transcript_match.group(1)
+
+    logger.info(
+        f"Loaded {len(mane_transcripts)} MANE Select transcript IDs from {mane_gtf_path}"
+    )
+    return mane_transcripts
+
+
+def select_mane_or_longest_coding_transcript(
+    gene,
+    mane_transcript_ids: dict[str, str],
+):
+    """Select a gene's MANE Select transcript or a documented coding fallback.
+
+    MANE IDs are matched by stable Ensembl transcript ID against the supplied
+    GenomeKit gene. If a MANE transcript is absent from that GENCODE release,
+    the longest coding transcript is returned instead.
+
+    Returns:
+        Tuple of the selected transcript and its selection source.
+    """
+    coding_transcripts = [
+        transcript
+        for transcript in gene.transcripts
+        if transcript.cdss is not None and len(transcript.cdss) > 0
+    ]
+    if not coding_transcripts:
+        return None, "no_coding_transcript"
+
+    mane_transcript_id = mane_transcript_ids.get(gene.name)
+    if mane_transcript_id is not None:
+        for transcript in coding_transcripts:
+            if transcript.id.split(".")[0] == mane_transcript_id:
+                return transcript, "MANE_Select"
+        logger.warning(
+            f"MANE Select transcript {mane_transcript_id} for {gene.name} is not "
+            f"available in this GENCODE release; using the longest coding transcript."
+        )
+    else:
+        logger.warning(
+            f"No MANE Select transcript is available for {gene.name}; using the "
+            "longest coding transcript."
+        )
+
+    return max(
+        coding_transcripts,
+        key=lambda transcript: sum(len(interval) for interval in transcript.cdss),
+    ), "longest_coding_fallback"
 
 
 def create_cds_track(t):
@@ -198,7 +280,7 @@ def find_transcript(genome, t):
     return transcripts[0]
 
 
-def create_six_track_encoding_with_variant(t, var_str, gencode_version=GENCODE_VERSION):
+def create_six_track_encoding_with_variant(t, var_str, gencode_version=GENCODE_VERSION, genome=None):
     """Create a track of the sequence of a transcript.
     The track is a 2D array where the rows are the positions
     and the columns are the one-hot encoding of the bases.
@@ -212,7 +294,8 @@ def create_six_track_encoding_with_variant(t, var_str, gencode_version=GENCODE_V
     if "chr" not in chrom:
         chrom = "chr" + chrom
     ref, alt = ref.replace("-", ""), alt.replace("-", "")
-    genome = Genome(gencode_version)
+    if genome is None:
+        genome = Genome(gencode_version)
     if "." in t:
         tr = genome.transcripts[t]
     else: 

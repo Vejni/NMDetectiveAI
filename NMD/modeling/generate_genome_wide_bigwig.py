@@ -24,7 +24,11 @@ from genome_kit import Genome
 
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
 from NMD.config import MODELS_DIR, GENCODE_VERSION, PROJ_ROOT, TABLES_DIR
-from NMD.data.transcripts import create_six_track_encoding
+from NMD.data.transcripts import (
+    create_six_track_encoding,
+    load_mane_select_transcript_ids,
+    select_mane_or_longest_coding_transcript,
+)
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
 from NMD.utils import load_model, collate_fn
@@ -102,84 +106,31 @@ def _cds_to_genomic_positions(transcript):
 def _get_mane_select_transcripts(genome):
     """Return a list of MANE Select transcripts for *genome*.
 
-    Uses genome_kit's built-in MANE annotation when available (e.g. gencode
-    v41, v46), otherwise downloads the mapping from NCBI and resolves
-    transcripts manually.
+    Uses the project's archived MANE v1.0 mapping and the same GENCODE-aware
+    resolver as ``predict generate-all-mane-predictions``.
 
     Returns:
         list of genome_kit Transcript objects.
     """
-    # Try built-in MANE first
-    try:
-        transcripts = genome.mane_select_transcripts()
-        # Filter to coding transcripts only
-        transcripts = [t for t in transcripts if t.cdss and len(t.cdss) > 0]
-        logger.info(
-            f"Using built-in MANE Select for {genome.config}: "
-            f"{len(transcripts)} coding transcripts"
-        )
-        return transcripts
-    except Exception:
-        pass
-
-    # Fallback: download from NCBI and resolve against this genome version
-    logger.info("Built-in MANE not available, downloading from NCBI…")
-    url = (
-        "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/"
-        "MANE_human/current/MANE.GRCh38.v1.5.summary.txt.gz"
-    )
-    mane = pd.read_csv(url, sep="\t", compression="gzip")
-    mane_select = mane[mane["MANE_status"] == "MANE Select"]
-    logger.info(f"Downloaded {len(mane_select)} MANE Select entries from NCBI")
-
-    genes_by_name = {
-        g.name: g for g in genome.genes
-        if g.name and g.type == "protein_coding"
-    }
-    genes_by_ensg = {
-        g.id.split(".")[0]: g for g in genome.genes
-        if g.type == "protein_coding"
-    }
-
     transcripts = []
     skipped = 0
-    for _, row in mane_select.iterrows():
-        gene_name = row["symbol"]
-        ensg_base = row["Ensembl_Gene"].split(".")[0]
-        tid_base = row["Ensembl_nuc"].split(".")[0]
-
-        gene = genes_by_name.get(gene_name) or genes_by_ensg.get(ensg_base)
-        if gene is None:
-            logger.debug(f"Gene {gene_name} ({ensg_base}) not found")
+    mane_transcript_ids = load_mane_select_transcript_ids()
+    genes = [
+        gene for gene in genome.genes
+        if gene.name is not None and gene.type == "protein_coding"
+    ]
+    for gene in genes:
+        transcript, _ = select_mane_or_longest_coding_transcript(
+            gene, mane_transcript_ids
+        )
+        if transcript is None:
             skipped += 1
             continue
-
-        # Find the MANE transcript
-        transcript = None
-        for tr in gene.transcripts:
-            if tr.id.split(".")[0] == tid_base and tr.cdss and len(tr.cdss) > 0:
-                transcript = tr
-                break
-
-        # Fallback: longest coding transcript
-        if transcript is None:
-            coding = [tr for tr in gene.transcripts if tr.cdss]
-            if coding:
-                transcript = max(coding, key=lambda t: sum(len(c) for c in t.cdss))
-                logger.debug(
-                    f"MANE transcript {tid_base} not found for {gene_name}, "
-                    f"using longest coding transcript {transcript.id}"
-                )
-            else:
-                logger.debug(f"No coding transcripts for {gene_name}")
-                skipped += 1
-                continue
-
         transcripts.append(transcript)
 
     logger.info(
-        f"Resolved {len(transcripts)} MANE transcripts "
-        f"(skipped {skipped}) via NCBI fallback"
+        f"Resolved {len(transcripts)} MANE-first transcripts "
+        f"(skipped {skipped}) using the archived MANE mapping"
     )
     return transcripts
 
@@ -415,7 +366,7 @@ def generate(
         # ── 1. Model ──────────────────────────────────────────────────────
         config = TrainerConfig()
         model, device = _setup_model(config)
-        load_model(model, MODELS_DIR / "NMDetectiveAI.pt", device=device)
+        load_model(model, MODELS_DIR / "NMDetectiveAI_fin.pt", device=device)
         model.eval()
         logger.info(f"Model loaded on {device}")
 
@@ -567,14 +518,14 @@ def generate(
 def generate_from_csvs(
     gencode_version: str = GENCODE_VERSION,
 ):
-    """Generate bigWig from pre-computed per-gene CSV predictions in GW_2.
+    """Generate bigWig from pre-computed per-gene CSV predictions in GW.
 
     Reads the per-transcript TAG-only PTC prediction CSVs produced by
     ``predict generate-all-mane-predictions``, maps CDS positions back to
     genomic coordinates, expands each codon to 3 nucleotides, and writes
     a bigWig + BED.
     """
-    csv_dir = TABLES_DIR / "GW_2"
+    csv_dir = TABLES_DIR / "GW"
     supp_dir = PROJ_ROOT / "manuscript" / "supplementary" / "files"
     supp_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir = Path(tempfile.mkdtemp())

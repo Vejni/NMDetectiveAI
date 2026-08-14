@@ -452,12 +452,10 @@ def process_chromosome(chrom: str, variant_type: str, mane_transcripts: set, gen
                 
                 transcript_id_base = transcript_id.split('.')[0]
                 
-                # Check if MANE Select
-                # VEP has MANE_SELECT field or we can check against our set
-                mane_select_flag = annot.get('MANE_SELECT', '')
-                is_mane = (mane_select_flag and mane_select_flag != '') or (transcript_id_base in mane_transcripts)
-                
-                if not is_mane:
+                # Use the archived MANE v1.0 mapping as the authoritative
+                # reference. VEP MANE fields are not versioned and may refer
+                # to a different MANE release.
+                if transcript_id_base not in mane_transcripts:
                     continue
                 
                 if is_snv:

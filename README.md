@@ -10,7 +10,7 @@ NMDetective-AI is a deep learning model that predicts NMD efficiency for prematu
 ```
 ├── main.py                          <- CLI entry point (data preprocessing, training, manuscript figures)
 ├── models/
-│   └── NMDetectiveAI.pt             <- Trained model weights
+│   └── NMDetectiveAI_fin.pt         <- Trained model weights
 │
 ├── NMD/                             <- Main Python package
 │   ├── config.py                    <- Paths, seeds, and global constants
@@ -170,10 +170,10 @@ Processed outputs are written to `data/processed/`.
 python main.py train train-ptc
 
 # Fine-tune on DMS SP (starting from pretrained model)
-python main.py train train-dms-sp --pretrained-model-path models/NMDetectiveAI.pt
+python main.py train train-dms-sp --pretrained-model-path models/NMDetectiveAI_fin.pt
 
 # Gene-level CV on DMS SP
-python main.py train train-dms-sp-cv --pretrained-model-path models/NMDetectiveAI.pt
+python main.py train train-dms-sp-cv --pretrained-model-path models/NMDetectiveAI_fin.pt
 ```
 
 ### Generating Manuscript Figures
@@ -198,16 +198,21 @@ Generate a transcript profile by gene name:
 ```bash
 python main.py predict plot-transcript-predictions \
 	--gene-name TP53 \
-	--model-path models/NMDetectiveAI.pt \
+	--model-path models/NMDetectiveAI_fin.pt \
 	--save-predictions
 ```
+
+When given a gene name, this command uses the same MANE Select transcript
+resolution as the genome-wide profiles. If that transcript is unavailable in
+the selected GENCODE release, it falls back to the longest coding transcript.
+Pass `--transcript-idx` to select a specific transcript index instead.
 
 Or specify a transcript directly:
 
 ```bash
 python main.py predict plot-transcript-predictions \
 	--transcript-id ENST00000714408.1 \
-	--model-path models/NMDetectiveAI.pt \
+	--model-path models/NMDetectiveAI_fin.pt \
 	--save-predictions
 ```
 
@@ -220,6 +225,7 @@ Single-transcript CSV columns:
 
 - `gene_name`
 - `transcript_id`
+- `transcript_selection` (`MANE_Select`, `longest_coding_fallback`, or an explicit selection)
 - `ptc_position` (1-based transcript nucleotide position of inserted stop codon)
 - `prediction` (model score)
 
@@ -231,7 +237,12 @@ Generate one prediction file per selected transcript across protein-coding genes
 python main.py predict generate-all-mane-predictions
 ```
 
-Outputs are written to `reports/tables/GW_2/` as many files named:
+The generator uses the MANE Select transcript from the archived MANE v1.0
+mapping whenever its stable Ensembl ID is present in the selected GENCODE
+release. For a gene without a resolvable MANE transcript, it uses the longest
+coding transcript and records `longest_coding_fallback` in the output.
+
+Outputs are written to `reports/tables/GW/` as many files named:
 
 `<GENE>_<TRANSCRIPT>_ptc_predictions.csv`
 
@@ -245,8 +256,9 @@ Genome-wide per-transcript CSV columns:
 - `cds_length`
 - `num_exons`
 - `strand`
+- `transcript_selection`
 
-Example rows (`reports/tables/GW_2/TP53_ENST00000714408.1_ptc_predictions.csv`):
+Example rows (`reports/tables/GW/TP53_ENST00000714408.1_ptc_predictions.csv`):
 
 ```text
 ptc_position,prediction,gene_name,transcript_id,stop_codon,cds_length,num_exons,strand

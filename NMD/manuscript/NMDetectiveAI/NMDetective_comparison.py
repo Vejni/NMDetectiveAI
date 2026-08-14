@@ -57,7 +57,7 @@ GTEX_CSV = PROCESSED_DATA_DIR / "PTC" / "GTEx.csv"
 GTEX_PKL = PROCESSED_DATA_DIR / "PTC" / "GTEx.pkl"
 
 # Model path
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 
 # Plot aesthetics
 NMDETECTIVE_A_COLOR = CONTRASTING_3_COLOURS[1]  # Model A color

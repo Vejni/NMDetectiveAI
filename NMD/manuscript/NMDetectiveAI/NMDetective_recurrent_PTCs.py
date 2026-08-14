@@ -31,25 +31,29 @@ from NMD.utils import load_model, collate_fn
 GENES_TO_ANNOTATE = {
     'PTEN': 1,
     'CASP8': 1,
-    'ARHGAP35': 0,
+    'STAT5B': 0,
     'CTCF': 0,
-    'PBRM1': 1,
+    'CIC': 2,
+}
+ANNOTATION_OFFSETS = {
+    'STAT5B': (-120, -45),
 }
 
 # Paths
 SCRIPT_NAME = "NMDetective_recurrent_PTCs"
 CANCER_GENES_FILE = RAW_DATA_DIR / "annotations/cancer_genes.csv"
 GENE_MAPPING_FILE = RAW_DATA_DIR / "annotations/ensembl_v88_gene_transcript_genesymbol.txt"
-DATA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
-SEQUENCES_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.pkl"
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
+EVALUATION_DATASET_STEM = "somatic_TCGA_common_driver_eval"
+DATA_FILE = INTERIM_DATA_DIR / "PTC" / f"{EVALUATION_DATASET_STEM}.csv"
+SEQUENCES_FILE = PROCESSED_DATA_DIR / "PTC" / f"{EVALUATION_DATASET_STEM}.pkl"
+BASELINE_TRAIN_DATA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 
 # Filtering parameters
 MIN_PTC_COUNT = 3  # Minimum number of observations for a PTC to be included
-CGC = True  # Filter to cancer genes only (TSGs + OCGs)
+COMMON_DRIVER_CATEGORY = "common mutational cancer driver"
 VAL_ONLY = False  # If True, only use validation chromosomes for analysis
-SNVs_ONLY = True
-PLOT_TITLE = f"Recurrent PTCs (n≥{MIN_PTC_COUNT}) in cancer genes"
+PLOT_TITLE = f"Recurrent PTCs (n≥{MIN_PTC_COUNT}) in common cancer drivers"
 PLOT_TITLE_FONTSIZE = 18
 
 # Analysis parameters
@@ -215,19 +219,13 @@ def process_data():
         df_filtered = df_filtered[df_filtered['chr'].isin(VAL_CHRS)]
         logger.info(f"After filtering for validation chromosomes ({', '.join(VAL_CHRS)}): {len(df_filtered)} PTCs")
     
-    # Filter for tumor suppressor genes if requested
-    if CGC:
-        tsg_genes = cancer_genes[cancer_genes['role'] == 'TSG']['Gene'].values
-        ocg_genes = cancer_genes[cancer_genes['role'] == 'OCG']['Gene'].values
-        tsg_genes = set(tsg_genes).union(set(ocg_genes))  # Include OCGs as well
-        logger.info(f"Filtering for tumor suppressor genes (TSGs + OCGs), total {len(tsg_genes)} genes")
-        # Filter based on gene names
-        df_filtered = df_filtered[df_filtered['gene_name'].isin(tsg_genes)]
-        logger.info(f"After filtering for tumor suppressor genes: {len(df_filtered)} PTCs")
-
-    if SNVs_ONLY:
-        df_filtered = df_filtered[df_filtered['stopgain'] == 'nonsense']
-        logger.info(f"After filtering for SNVs only: {len(df_filtered)} PTCs")
+    common_driver_genes = cancer_genes.loc[
+        cancer_genes["cancer_gene"] == COMMON_DRIVER_CATEGORY, "Gene"
+    ]
+    df_filtered = df_filtered[df_filtered["gene_name"].isin(common_driver_genes)]
+    logger.info(
+        f"After filtering for {COMMON_DRIVER_CATEGORY}: {len(df_filtered)} PTCs"
+    )
     
     # Ensure sequences align with filtered data
     df_indices = df_filtered.index.tolist()
@@ -251,8 +249,10 @@ def process_data():
     # 3. Generate NMDetective-B predictions
     # -------------------------------------------------------------------------
     logger.info("Training NMDetective-B on training data...")
-    # Use same train/val split as in the notebook: chr1 and chr20 for validation
-    train = df[~df['chr'].isin(VAL_CHRS)].copy()
+    # Fit the baseline only on the final somatic training data, where common
+    # mutational drivers were excluded, then evaluate it on the held-out drivers.
+    train = pd.read_csv(BASELINE_TRAIN_DATA_FILE)
+    train = train[~train['chr'].isin(VAL_CHRS)].copy()
     train['NMD'] = train[obs_col]
     
     nmdetective_b = NMDetectiveB()
@@ -447,7 +447,7 @@ def plot_from_table(df_plot):
         alpha=ALPHA['nmdetective_b'],
         s=MARKER_SIZE['nmdetective_b'],
         marker='s',
-        label=f'NMDetective-B (refit to training data; ρ={rho_b:.3f}, R²~0.0)',
+        label=f'NMDetective-B (refit to training data; ρ={rho_b:.3f}, R²={r2_b:.3f})',
         zorder=2
     )
     
@@ -489,7 +489,7 @@ def plot_from_table(df_plot):
         ax.annotate(
             label,
             xy=(pred_val, obs_val),
-            xytext=(-80, 40),
+            xytext=ANNOTATION_OFFSETS.get(gene_name, (-80, 40)),
             textcoords='offset points',
             fontsize=9,
             fontweight='bold',
@@ -561,7 +561,7 @@ def main(
 
         # Only save columns used in the plot
         plot_columns = [
-            'gene_name', 'annotation',
+            'gene_name', 'annotation', 'stopgain', 'count',
             'NMDeff_Norm', 'pred_nmdetective_ai', 'pred_nmdetective_b',
             'ASE_NMD_efficiency_CI_lower_scaled', 'ASE_NMD_efficiency_CI_upper_scaled'
         ]

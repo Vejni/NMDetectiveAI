@@ -3,6 +3,7 @@ from loguru import logger
 import pandas as pd
 import numpy as np
 import os
+import shutil
 from sklearn.linear_model import LinearRegression
 
 from NMD.config import (
@@ -219,20 +220,306 @@ def apply_splice_site_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.Data
 
 def apply_vaf_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
     """
-    Apply variant allele frequency filtering (germline only).
-    
+    Apply variant allele frequency filtering (germline TCGA, and optionally GTEx).
+
     Args:
         df: DataFrame with PTC data
         config: Dataset configuration
-        
+
     Returns:
         Filtered DataFrame
     """
     df = df.copy()
     df = df[df["VAF"] <= config.max_vaf]
-    df = df[df["VAF"] > config.min_vaf]
-    logger.info(f"After VAF filter ({config.min_vaf} < VAF <= {config.max_vaf}): {len(df)} rows")
+    if config.retain_singletons:
+        df = df[df["VAF"] >= config.min_vaf]
+    else:
+        df = df[df["VAF"] > config.min_vaf]
+    logger.info(
+        f"After VAF filter ({config.min_vaf} {'<=' if config.retain_singletons else '<'} VAF <= "
+        f"{config.max_vaf}, retain_singletons={config.retain_singletons}): {len(df)} rows"
+    )
     return df
+
+
+def apply_cancer_gene_exclusion(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Drop PTCs in known cancer driver genes (somatic training set only, R1#1).
+
+    Reuses the existing `cancer_genes.csv` gene-symbol list and the Ensembl gene/transcript/symbol
+    map already used by the selection analyses, to translate gene symbols to the Ensembl gene IDs
+    used in the PTC tables (`gene_id`/`gene_id_1`/`gene_id_2`). Only genes whose `cancer_gene`
+    category (in cancer_genes.csv) is listed in `config.cancer_gene_categories` are excluded -
+    by default just "common mutational cancer driver" (196 genes), not the full list (which also
+    includes rarer/candidate driver categories).
+
+    Args:
+        df: DataFrame with PTC data (must have a `gene_id` column with Ensembl IDs)
+        config: Dataset configuration
+
+    Returns:
+        Filtered DataFrame
+    """
+    df = df.copy()
+    if not config.cancer_gene_list_file.exists() or not config.gene_symbol_map_file.exists():
+        logger.warning(
+            f"Cancer gene list or gene-symbol map not found "
+            f"({config.cancer_gene_list_file}, {config.gene_symbol_map_file}); skipping exclusion"
+        )
+        return df
+
+    cancer_gene_df = pd.read_csv(config.cancer_gene_list_file)
+    cancer_gene_df = cancer_gene_df[cancer_gene_df["cancer_gene"].isin(config.cancer_gene_categories)]
+    cancer_genes = set(cancer_gene_df["Gene"].str.upper())
+    gene_map = pd.read_csv(config.gene_symbol_map_file, sep="\t")  # columns: gene_id, gene_name, transcript_id
+    ensembl_ids = set(
+        gene_map.loc[gene_map["gene_name"].str.upper().isin(cancer_genes), "gene_id"]
+    )
+
+    gene_id_col = df["gene_id"].astype(str).str.split(".").str[0]
+    mask = gene_id_col.isin(ensembl_ids)
+    logger.info(
+        f"Cancer gene exclusion ({config.cancer_gene_categories}): dropping {mask.sum()} rows in "
+        f"{len(ensembl_ids)} cancer driver genes ({len(df) - mask.sum()} rows remain)"
+    )
+    return df[~mask]
+
+
+
+def apply_chrX_exclusion(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Drop chromosome X variants (R2#6): ASE on chrX is confounded by hemizygosity in males and
+    skewed X-inactivation in females, which mimics/obscures true NMD-driven allelic imbalance.
+
+    Args:
+        df: DataFrame with PTC data
+        config: Dataset configuration
+
+    Returns:
+        Filtered DataFrame
+    """
+    df = df.copy()
+    mask = df["chr"].isin(["chrX", "X"])
+    logger.info(f"chrX exclusion: dropping {mask.sum()} rows ({len(df) - mask.sum()} rows remain)")
+    return df[~mask]
+
+
+def join_purity_ploidy(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Join per-sample ABSOLUTE tumor purity/ploidy estimates (somatic only, R2#3 / R3).
+
+    Matches on the 12-character TCGA patient barcode (e.g. TCGA-AX-A2HA), since the PTC tables
+    only carry the patient-level barcode while the purity file is keyed by sample-level barcodes
+    (`array` column, patient + sample-type, e.g. TCGA-AX-A2HA-01). Adds `purity`/`ploidy` columns
+    (NaN if no match) that can then be used in `regression_predictors` and/or the
+    min_tumor_purity/max_tumor_ploidy sensitivity filters.
+
+    Args:
+        df: DataFrame with PTC data (must have a `TCGA_barcode` column)
+        config: Dataset configuration
+
+    Returns:
+        DataFrame with added `purity`/`ploidy` columns
+    """
+    df = df.copy()
+    if config.purity_ploidy_file is None or not Path(config.purity_ploidy_file).exists():
+        logger.warning(f"Purity/ploidy file not found ({config.purity_ploidy_file}); skipping join")
+        df["purity"] = np.nan
+        df["ploidy"] = np.nan
+        return df
+
+    purity_df = pd.read_csv(config.purity_ploidy_file, sep="\t")
+    # `array` is the sample-level barcode (patient + sample type, e.g. TCGA-AX-A2HA-01);
+    # take the first 12 characters to get the patient-level barcode used in the PTC tables.
+    purity_df["patient_barcode"] = purity_df["array"].str[:12]
+    # A patient can have multiple aliquots/samples; keep the first (deduplicated) call per patient.
+    purity_df = purity_df.drop_duplicates(subset="patient_barcode", keep="first")
+    purity_map = purity_df.set_index("patient_barcode")[["purity", "ploidy"]]
+
+    patient_barcode = df["TCGA_barcode"].astype(str).str[:12]
+    df["purity"] = patient_barcode.map(purity_map["purity"])
+    df["ploidy"] = patient_barcode.map(purity_map["ploidy"])
+
+    n_matched = df["purity"].notna().sum()
+    logger.info(f"Purity/ploidy join: matched {n_matched}/{len(df)} rows to a purity/ploidy call")
+    return df
+
+
+def apply_purity_ploidy_sensitivity_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Optional sensitivity filter dropping low-purity / high-ploidy tumor samples (R2#3 / R3).
+    Requires `join_purity_ploidy` to have been run first. No-op if both thresholds are None.
+
+    Args:
+        df: DataFrame with `purity`/`ploidy` columns already joined
+        config: Dataset configuration
+
+    Returns:
+        Filtered DataFrame
+    """
+    if config.min_tumor_purity is None and config.max_tumor_ploidy is None:
+        return df
+    df = df.copy()
+    mask = pd.Series(True, index=df.index)
+    if config.min_tumor_purity is not None:
+        mask &= df["purity"].isna() | (df["purity"] >= config.min_tumor_purity)
+    if config.max_tumor_ploidy is not None:
+        mask &= df["ploidy"].isna() | (df["ploidy"] <= config.max_tumor_ploidy)
+    logger.info(
+        f"Purity/ploidy sensitivity filter (purity>={config.min_tumor_purity}, "
+        f"ploidy<={config.max_tumor_ploidy}): {len(df)} -> {mask.sum()} rows"
+    )
+    return df[mask]
+
+
+def apply_pangolin_splice_filter(df: pd.DataFrame, config: DatasetConfig, dataset_stem: str) -> pd.DataFrame:
+    """
+    Filter PTCs with a likely splice-altering effect using Pangolin scores (R3). The review asked
+    for a SpliceAI-based filter, but this project scores variants with Pangolin instead (see
+    NMD/data/pangolin_scoring.py) - functionally the same purpose (a CNN splice-site predictor),
+    just a different tool.
+
+    Requires `data/interim/PTC/{dataset_stem}_pangolin.csv` to already exist, produced via
+    `python main.py pangolin score-ptc-dataset {dataset_stem}`. `dataset_stem` should be the
+    *original* raw dataset name ("somatic_TCGA", "germline_TCGA", or "GTEx") regardless of what
+    output_name this particular preprocessing run uses, since Pangolin scores are computed once
+    per raw dataset and reused across config variants.
+
+    Args:
+        df: DataFrame with PTC data (must have chr/start_pos/Ref/Alt/transcript_id columns)
+        config: Dataset configuration
+        dataset_stem: Original raw dataset name used to locate the matching *_pangolin.csv file
+
+    Returns:
+        Filtered DataFrame (with an added `pangolin_max_abs` column)
+    """
+    pangolin_path = INTERIM_DATA_DIR / "PTC" / f"{dataset_stem}_pangolin.csv"
+    if not pangolin_path.exists():
+        logger.warning(
+            f"Pangolin scores not found at {pangolin_path} (run "
+            f"`python main.py pangolin score-ptc-dataset {dataset_stem}` first); "
+            "skipping Pangolin splice filter (falls back to the nt-proximity splice filter only)"
+        )
+        return df
+
+    join_cols = ["chr", "start_pos", "Ref", "Alt", "transcript_id"]
+    pangolin_df = pd.read_csv(pangolin_path, usecols=join_cols + ["pangolin_max_abs"])
+    pangolin_df = pangolin_df.drop_duplicates(subset=join_cols)
+
+    df = df.merge(pangolin_df, on=join_cols, how="left")
+    n_missing = df["pangolin_max_abs"].isna().sum()
+    if n_missing:
+        logger.warning(
+            f"{n_missing}/{len(df)} rows had no matching Pangolin score and are dropped "
+            "conservatively by this filter"
+        )
+
+    mask = df["pangolin_max_abs"].abs() < config.pangolin_score_threshold
+    logger.info(
+        f"Pangolin splice filter (|score| < {config.pangolin_score_threshold}): "
+        f"{len(df)} -> {mask.sum()} rows"
+    )
+    return df[mask]
+
+
+def apply_read_count_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """Hook: read-count sensitivity filter (R3). No-op (with a warning) until
+    `ref_reads`/`alt_reads` columns are available in the raw PTC tables. (Confirmed 2026-07:
+    unlike the mappability/CNA hooks below, no read-depth columns exist in any of the three raw
+    PTC files - this genuinely needs new data from the upstream ASE pipeline.)"""
+    if "ref_reads" not in df.columns or "alt_reads" not in df.columns:
+        logger.warning(
+            "apply_read_count_filter enabled but no 'ref_reads'/'alt_reads' columns found in the "
+            "raw PTC data; skipping"
+        )
+        return df
+    df = df.copy()
+    total_reads = df["ref_reads"] + df["alt_reads"]
+    mask = total_reads >= config.min_total_reads
+    logger.info(f"Read-count filter (>= {config.min_total_reads} reads): {len(df)} -> {mask.sum()} rows")
+    return df[mask]
+
+
+def apply_mappability_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Drop PTCs that do not overlap a high-mappability region (R2#13), using `bedtools intersect`
+    against the CRG 75bp alignability whitelist BED (`config.mappability_blacklist_bed`; despite
+    the "blacklist" in its filename, this file lists well-mappable regions with the true
+    blacklist already excluded - a variant NOT contained in any of its intervals is in a
+    low-mappability / blacklisted region and is dropped).
+
+    Args:
+        df: DataFrame with PTC data (must have `chr`/`start_pos` columns)
+        config: Dataset configuration
+
+    Returns:
+        Filtered DataFrame
+    """
+    import subprocess
+    import tempfile
+
+    bed_path = config.mappability_blacklist_bed
+    if bed_path is None or not Path(bed_path).exists():
+        logger.warning(f"Mappability BED not found ({bed_path}); skipping mappability filter")
+        return df
+    if shutil.which("bedtools") is None:
+        logger.warning("bedtools not found on PATH; skipping mappability filter")
+        return df
+
+    df = df.copy()
+    variants_bed = pd.DataFrame({
+        "chr": df["chr"],
+        "start0": df["start_pos"] - 1,
+        "end0": df["start_pos"],
+        "id": np.arange(len(df)),
+    })
+
+    with tempfile.NamedTemporaryFile("w", suffix=".bed", delete=False) as tmp:
+        variants_bed.to_csv(tmp.name, sep="\t", header=False, index=False)
+        tmp_path = tmp.name
+    try:
+        result = subprocess.run(
+            ["bedtools", "intersect", "-a", tmp_path, "-b", str(bed_path), "-u"],
+            capture_output=True, text=True, check=True,
+        )
+    finally:
+        os.unlink(tmp_path)
+
+    overlapping_ids = {int(line.split("\t")[3]) for line in result.stdout.splitlines() if line.strip()}
+    mask = pd.Series(np.arange(len(df)), index=df.index).isin(overlapping_ids)
+    logger.info(
+        f"Mappability filter: {len(df)} -> {mask.sum()} rows "
+        f"({(~mask).sum()} in low-mappability/blacklisted regions dropped)"
+    )
+    return df[mask]
+
+
+def apply_cna_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
+    """
+    Drop somatic PTCs overlapping a focal somatic copy-number alteration (R3), using the
+    `has_CNA` boolean flag already present in the raw somatic PTC table (computed upstream from
+    GISTIC calls at a |score| > 0.1 threshold, per the existing Methods description). Note: as of
+    the current raw data, `has_CNA` is already False for effectively all rows (the upstream ASE
+    pipeline already excludes CNA-overlapping variants before this table is produced), so this is
+    mainly a consistency check rather than an active filter unless the raw data changes upstream.
+
+    Args:
+        df: DataFrame with PTC data (somatic only; `has_CNA` is not present for germline/GTEx)
+        config: Dataset configuration (unused, kept for interface consistency)
+
+    Returns:
+        Filtered DataFrame
+    """
+    if "has_CNA" not in df.columns:
+        logger.warning(
+            "apply_cna_filter enabled but no 'has_CNA' column found (only present in the somatic "
+            "PTC table); skipping"
+        )
+        return df
+    df = df.copy()
+    mask = ~df["has_CNA"].astype(bool)
+    logger.info(f"CNA filter (has_CNA==False): {len(df)} -> {mask.sum()} rows")
+    return df[mask]
 
 
 def apply_frameshift_correction(df: pd.DataFrame) -> pd.DataFrame:
@@ -296,13 +583,27 @@ def apply_regression_correction(df: pd.DataFrame, config: DatasetConfig) -> pd.D
     if not predictor_cols:
         logger.warning("No valid predictors found, skipping regression correction")
         return df
-    
+
     # Drop rows with NA in predictor columns
     df_clean = df.dropna(subset=predictor_cols)
     n_dropped = len(df) - len(df_clean)
     if n_dropped > 0:
         logger.info(f"Dropped {n_dropped} rows with missing predictor values")
+
+    if config.regression_expression_transform == "log1p":
+        expression_columns = [
+            column for column in predictor_cols if column == "median_TPM_exp_transcript"
+        ]
+        for column in expression_columns:
+            df_clean[column] = np.log1p(df_clean[column].clip(lower=0))
+        if expression_columns:
+            logger.info("Applied log1p transform to median transcript TPM before regression")
     
+    def corrected_values(y: pd.Series, predictions: np.ndarray) -> pd.Series:
+        if config.regression_preserve_target_mean:
+            return y - (predictions - predictions.mean())
+        return y - predictions
+
     # Fit regression model(s)
     if config.regression_separate_by_variant_type:
         # Separate models for SNVs and indels
@@ -316,7 +617,7 @@ def apply_regression_correction(df: pd.DataFrame, config: DatasetConfig) -> pd.D
             reg_snv = LinearRegression()
             reg_snv.fit(X_snv, y_snv)
             predictions_snv = reg_snv.predict(X_snv)
-            df.loc[df_clean.loc[snv_mask].index, "ASE_NMD_efficiency_TPM"] = y_snv - predictions_snv
+            df.loc[df_clean.loc[snv_mask].index, "ASE_NMD_efficiency_TPM"] = corrected_values(y_snv, predictions_snv)
             logger.info(f"SNV model - R²: {reg_snv.score(X_snv, y_snv):.3f}, N={len(X_snv)}")
         
         # Indels
@@ -326,7 +627,7 @@ def apply_regression_correction(df: pd.DataFrame, config: DatasetConfig) -> pd.D
             reg_indel = LinearRegression()
             reg_indel.fit(X_indel, y_indel)
             predictions_indel = reg_indel.predict(X_indel)
-            df.loc[df_clean.loc[indel_mask].index, "ASE_NMD_efficiency_TPM"] = y_indel - predictions_indel
+            df.loc[df_clean.loc[indel_mask].index, "ASE_NMD_efficiency_TPM"] = corrected_values(y_indel, predictions_indel)
             logger.info(f"Indel model - R²: {reg_indel.score(X_indel, y_indel):.3f}, N={len(X_indel)}")
     else:
         # Combined model
@@ -335,7 +636,7 @@ def apply_regression_correction(df: pd.DataFrame, config: DatasetConfig) -> pd.D
         reg = LinearRegression()
         reg.fit(X, y)
         predictions = reg.predict(X)
-        df.loc[df_clean.index, "ASE_NMD_efficiency_TPM"] = y - predictions
+        df.loc[df_clean.index, "ASE_NMD_efficiency_TPM"] = corrected_values(y, predictions)
         logger.info(f"Combined model - R²: {reg.score(X, y):.3f}, N={len(X)}")
     
     logger.info(f"Regression correction applied using predictors: {predictor_cols}")
@@ -417,6 +718,8 @@ def aggregate_variants(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
         "RNAHalfLife": "median",
         "transcript_id": "count",
     }
+    if "VAF" in df.columns:
+        agg_dict["VAF"] = "median"
     
     df_agg = df.groupby(groupby_cols).agg(agg_dict).reset_index()
     
@@ -432,7 +735,8 @@ def aggregate_variants(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
         "ASE_NMD_efficiency_TPM_<lambda_0>": "ASE_NMD_efficiency_Q25",
         "ASE_NMD_efficiency_TPM_<lambda_1>": "ASE_NMD_efficiency_Q75",
         "transcript_id_count": "count",
-        "RNAHalfLife_median": "RNAHalfLife"
+        "RNAHalfLife_median": "RNAHalfLife",
+        "VAF_median": "VAF",
     })
     
     # Calculate confidence intervals

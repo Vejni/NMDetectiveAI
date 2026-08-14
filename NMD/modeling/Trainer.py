@@ -137,7 +137,7 @@ class Trainer:
             f.write(f"DNN Hidden Dims: {self.config.dnn_hidden_dims}\n")
             f.write(f"DNN Dropout: {self.config.dnn_dropout}\n")
             f.write(f"DNN Output Dim: 1 (fixed)\n")
-            f.write(f"Loss Function: MSE (fixed)\n")
+            f.write(f"Loss Function: {self.config.loss_type}\n")
             if self.config.pretrained_model_path:
                 f.write(f"Pretrained Model: {self.config.pretrained_model_path}\n")
             else:

@@ -146,6 +146,72 @@ def get_gene_cv_splits(df, n_splits=10):
     return splits
 
 
+
+def get_chromosome_holdout_split(df, test_chrs, chr_col="chr", label="historical_holdout"):
+    """Create one explicit whole-chromosome train/validation split.
+
+    Used for the historical `chr1+chr17` split alongside balanced fivefold CV, allowing its
+    performance to be compared directly against the cross-validation distribution.
+    """
+    available = set(df[chr_col].unique())
+    test_chrs = [chrom for chrom in test_chrs if chrom in available]
+    if not test_chrs:
+        raise ValueError(f"None of requested holdout chromosomes {test_chrs} occur in the dataset")
+    train_chrs = sorted(available - set(test_chrs))
+    test_n = int(df[chr_col].isin(test_chrs).sum())
+    return {
+        "fold": label,
+        "test_chrs": test_chrs,
+        "train_chrs": train_chrs,
+        "test_n": test_n,
+    }
+
+
+def get_representative_chromosome_splits(
+    df,
+    chr_col="chr",
+    fixed_test_chrs=("chr1", "chr20"),
+    n_splits=5,
+):
+    """Create five fixed, similarly sized chromosome holdouts for representativeness analysis.
+
+    The first holdout is explicitly `chr1+chr20`, matching the review discussion. In the current
+    processed somatic dataset that is only about 7% of rows, so the other four holdouts are
+    deliberately selected to have a similar number of variants rather than partitioning all
+    chromosomes into four ~20% bins. This is not k-fold training: it only defines five validation
+    subsets for evaluating the already-trained model. Some chromosomes remain unused, which is
+    intentional for this split-size sensitivity analysis.
+    """
+    if n_splits != 5:
+        raise ValueError("Representative split design is defined for exactly five holdouts")
+    counts = df[chr_col].value_counts()
+    explicit_groups = [
+        list(fixed_test_chrs),
+        ["chr19"],
+        ["chr12", "chr21"],
+        ["chr6", "chr17"],
+        ["chr3", "chr18"],
+    ]
+    bins = []
+    totals = []
+    for group in explicit_groups:
+        missing = [chrom for chrom in group if chrom not in counts.index]
+        if missing:
+            raise ValueError(f"Representative split chromosomes missing from dataset: {missing}")
+        bins.append(group)
+        totals.append(int(counts.loc[group].sum()))
+
+    splits = []
+    for i, test_chrs in enumerate(bins):
+        splits.append({
+            "fold": f"representative_{i + 1}",
+            "test_chrs": test_chrs,
+            "train_chrs": sorted(set(counts.index) - set(test_chrs)),
+            "test_n": totals[i],
+        })
+    return splits
+
+
 def split_by_genes(df, sequences, train_genes, val_genes=None, test_genes=None):
     """Split data based on provided gene lists"""
     train_df = df[df["gene"].isin(train_genes)]

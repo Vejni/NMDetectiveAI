@@ -41,7 +41,7 @@ from NMD.modeling.TrainerConfig import TrainerConfig
 # ============================================================================
 
 # Model and data paths
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 DMS_SP_FILE = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
 PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 CV_METRICS_FILE = OUT_DIR / "DMS_SP" / "CV_normalize" / "all_gene_metrics.csv"

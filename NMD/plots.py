@@ -1635,7 +1635,7 @@ def plot_transcript_ptc_predictions(
     ax.set_title(title, fontsize=14)
     ax.grid(True, alpha=0.3, color='#ECF0F1')
     ax.legend(fontsize=11)
-    ax.set_ylim(-1, 1)
+    #ax.set_ylim(-1, 1)
     
     # Add some statistics as text
     stats_text = f'Total PTCs: {len(ptc_positions)}\n'
@@ -1653,7 +1653,7 @@ def plot_transcript_ptc_predictions(
 @app.command()
 def plot_dms_sp_gene_predictions(
     dms_file=PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv",
-    model_path=MODELS_DIR / "NMDetectiveAI.pt",
+    model_path=MODELS_DIR / "NMDetectiveAI_fin.pt",
     output_dir=FIGURES_DIR / "SP",
     loess_frac=0.3,
     dpi=300

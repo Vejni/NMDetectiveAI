@@ -81,8 +81,13 @@ def get_paths(
         if figure_number is None:
             raise ValueError("figure_number is required when figure_label is set")
 
-        fig_dir = MANUSCRIPT_FIGURES_DIR / figure_number
-        source_dir = MANUSCRIPT_FIGURES_DIR / "source_data" / figure_number
+        if figure_number.startswith("FigS"):
+            supplementary_dir = MANUSCRIPT_FIGURES_DIR.parent / "supplementary" / "figures"
+            fig_dir = supplementary_dir / figure_number
+            source_dir = supplementary_dir / "source_data" / figure_number
+        else:
+            fig_dir = MANUSCRIPT_FIGURES_DIR / figure_number
+            source_dir = MANUSCRIPT_FIGURES_DIR / "source_data" / figure_number
 
         paths = ManuscriptPaths(
             figure_png=fig_dir / f"{figure_label}.png",

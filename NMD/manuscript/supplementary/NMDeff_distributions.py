@@ -16,10 +16,9 @@ from loguru import logger
 
 from NMD.config import (
     INTERIM_DATA_DIR,
-    FIGURES_DIR,
-    TABLES_DIR,
     CONTRASTING_2_COLOURS
 )
+from NMD.manuscript.output import get_paths
 
 
 # ============================================================================
@@ -30,10 +29,7 @@ from NMD.config import (
 SOMATIC_TCGA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 GERMLINE_TCGA_FILE = INTERIM_DATA_DIR / "PTC" / "germline_TCGA.csv"
 GTEX_FILE = INTERIM_DATA_DIR / "PTC" / "GTEx.csv"
-OUTPUT_TABLE = TABLES_DIR / "manuscript" / "supplementary" / "NMDeff_distributions.xlsx"
-OUTPUT_FIGURE = FIGURES_DIR / "manuscript" / "supplementary" / "NMDeff_distributions.png"
-OUTPUT_FIGURE_PDF = FIGURES_DIR / "manuscript" / "supplementary" / "NMDeff_distributions.pdf"
-PLOT_TITLE = "Processed NMD efficiency distributions across datasets"
+SCRIPT_NAME = "NMDeff_distributions"
 
 # Analysis parameters
 VALUE_COL = "NMDeff_Norm"  # Column to analyze
@@ -44,7 +40,7 @@ COLOR_EVADING = CONTRASTING_2_COLOURS[0]     # '#ff9e9d' - light pink
 COLOR_HISTOGRAM = '#555555'                   # Gray for histogram background
 EVADING_GRADIENT = ['#ff9e9d', '#ffb3b3', '#ffc8c8', '#ffdddd']  # Light to lighter pink
 
-FIGURE_SIZE = (24, 18)  # For 3 datasets × 3 columns
+FIGURE_SIZE = (16, 12)
 DPI = 300
 
 
@@ -83,52 +79,27 @@ def process_data():
     df = pd.concat([somatic_TCGA, germline_TCGA, GTEx], ignore_index=True)
     logger.info(f"Combined dataset: {len(df)} total PTCs")
     
-    # Save combined data as XLSX with sheets per dataset
-    OUTPUT_TABLE.parent.mkdir(parents=True, exist_ok=True)
-    
-    # Delete existing file if it exists to avoid corruption issues
-    if OUTPUT_TABLE.exists():
-        OUTPUT_TABLE.unlink()
-        logger.info(f"Deleted existing table file: {OUTPUT_TABLE}")
-    
-    # Save only columns needed for plotting - check which exist
-    required_columns = ['dataset', 'NMDeff', 'NMDeff_Norm', 'Last_Exon', 
-                       'Penultimate_Exon', 'Start_Prox', 'Long_Exon']
-    optional_columns = ['gene_symbol', 'gene', 'gene_name']
-    
-    plot_columns = required_columns.copy()
-    for col in optional_columns:
-        if col in df.columns:
-            plot_columns.append(col)
-            break  # Only add the first gene column found
-    
-    logger.info(f"Saving columns: {plot_columns}")
-    
-    # Try xlsxwriter engine instead of openpyxl
-    try:
-        with pd.ExcelWriter(OUTPUT_TABLE, engine='xlsxwriter') as writer:
-            for dataset in ['somatic_TCGA', 'germline_TCGA', 'GTEx']:
-                dataset_df = df[df['dataset'] == dataset][plot_columns].copy()
-                sheet_name = dataset.replace('_', ' ').title().replace(' ', '_')
-                dataset_df.to_excel(writer, sheet_name=sheet_name, index=False)
-                logger.info(f"  Saved {len(dataset_df)} rows for {sheet_name}")
-        logger.info(f"Saved combined data to {OUTPUT_TABLE}")
-    except ImportError:
-        # Fallback to separate CSV files if xlsxwriter not available
-        logger.warning("xlsxwriter not available, saving as separate CSV files")
-        csv_dir = OUTPUT_TABLE.parent / OUTPUT_TABLE.stem
-        csv_dir.mkdir(exist_ok=True)
-        for dataset in ['somatic_TCGA', 'germline_TCGA', 'GTEx']:
-            dataset_df = df[df['dataset'] == dataset][plot_columns].copy()
-            csv_file = csv_dir / f"{dataset}.csv"
-            dataset_df.to_csv(csv_file, index=False)
-            logger.info(f"  Saved {len(dataset_df)} rows to {csv_file}")
-        logger.info(f"Saved data to {csv_dir}")
-    except Exception as e:
-        logger.error(f"Failed to save Excel file: {e}")
-        raise
-    
     return df
+
+
+def save_source_data(df, source_path):
+    """Save the final processed NMD-efficiency values used in FigS3."""
+    columns = [
+        "dataset", "NMDeff", "NMDeff_Norm", "Last_Exon", "Penultimate_Exon",
+        "Start_Prox", "Long_Exon",
+    ]
+    with pd.ExcelWriter(source_path, engine="openpyxl") as writer:
+        for dataset, data in df.groupby("dataset", sort=False):
+            data.loc[:, columns].to_excel(writer, sheet_name=dataset, index=False)
+    logger.info(f"Saved source data to {source_path}")
+
+
+def load_source_data(source_path):
+    """Load the FigS3 source-data workbook."""
+    return pd.concat(
+        pd.read_excel(source_path, sheet_name=None, engine="openpyxl").values(),
+        ignore_index=True,
+    )
 
 
 # ============================================================================
@@ -249,12 +220,12 @@ def plot_nmd_analysis(df, col):
                 linewidth=2
             )
         
-        ax_nmdeff.set_xlabel('NMDeff', fontsize=14)
-        ax_nmdeff.set_ylabel('Density', fontsize=14)
-        ax_nmdeff.legend(fontsize=12)
+        ax_nmdeff.set_title(f"{dataset.replace('_', ' ')}")
+        ax_nmdeff.set_xlabel('Raw NMD efficiency')
+        ax_nmdeff.set_ylabel('Density')
         ax_nmdeff.grid(True, alpha=0.3)
         ax_nmdeff.set_xlim(x_limits_nmdeff)
-        ax_nmdeff.tick_params(labelsize=12)
+        ax_nmdeff.tick_params(labelsize=9)
         
         # ====================================================================
         # Column 1: NMDeff_Norm distribution with KDE
@@ -311,12 +282,12 @@ def plot_nmd_analysis(df, col):
                 linewidth=2
             )
         
-        ax_dist.set_xlabel(col, fontsize=14)
-        ax_dist.set_ylabel('Density', fontsize=14)
-        ax_dist.legend(fontsize=12)
+        ax_dist.set_title(f"{dataset.replace('_', ' ')}")
+        ax_dist.set_xlabel('Normalized NMD efficiency')
+        ax_dist.set_ylabel('Density')
         ax_dist.grid(True, alpha=0.3)
         ax_dist.set_xlim(x_limits_norm)
-        ax_dist.tick_params(labelsize=12)
+        ax_dist.tick_params(labelsize=9)
         
         # ====================================================================
         # Column 2: Boxplot by NMD rule groups
@@ -373,43 +344,39 @@ def plot_nmd_analysis(df, col):
             patch.set_facecolor(color)
             patch.set_alpha(0.7)
         
-        ax_box.set_ylabel(col, fontsize=14)
-        ax_box.tick_params(axis='x', rotation=45, labelsize=11)
-        ax_box.tick_params(axis='y', labelsize=12)
+        ax_box.set_title(f"{dataset.replace('_', ' ')}")
+        ax_box.set_ylabel('Normalized NMD efficiency')
+        ax_box.tick_params(axis='x', rotation=30, labelsize=8)
+        ax_box.tick_params(axis='y', labelsize=9)
         ax_box.grid(True, alpha=0.3)
         
         if y_limits:
             ax_box.set_ylim(y_limits)
         
-        # Add dataset label as row title
-        axes[i, 0].text(
-            -0.15, 
-            0.5, 
-            dataset.replace('_', ' ').upper(),
-            transform=axes[i, 0].transAxes,
-            fontsize=16,
-            fontweight='bold',
-            va='center',
-            rotation=90
-        )
-    
-    plt.suptitle(PLOT_TITLE, fontsize=18, y=1.02)
-    plt.tight_layout()
+    legend_handles, legend_labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(
+        legend_handles,
+        legend_labels,
+        loc='upper center',
+        ncol=3,
+        frameon=False,
+        bbox_to_anchor=(0.5, 1.01),
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.95), h_pad=2.0, w_pad=2.0)
     return fig
 
 
-def plot_from_table(df):
+def plot_from_table(df, paths):
     """Generate plots from processed data."""
     logger.info("Generating plots...")
     
     fig = plot_nmd_analysis(df, VALUE_COL)
     
     # Save figure
-    OUTPUT_FIGURE.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUTPUT_FIGURE, dpi=DPI, bbox_inches='tight')
-    fig.savefig(OUTPUT_FIGURE_PDF, bbox_inches='tight')
-    logger.info(f"Saved figure to {OUTPUT_FIGURE}")
-    logger.info(f"Saved PDF to {OUTPUT_FIGURE_PDF}")
+    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
+    fig.savefig(paths.figure_pdf, bbox_inches='tight')
+    logger.info(f"Saved figure to {paths.figure_png}")
+    logger.info(f"Saved PDF to {paths.figure_pdf}")
     
     plt.close(fig)
 
@@ -418,30 +385,24 @@ def plot_from_table(df):
 # MAIN FUNCTION
 # ============================================================================
 
-def main():
-    """Main execution function."""
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate FigS3 from the final no-TPM PTC datasets."""
     logger.info("=" * 80)
     logger.info("NMDeff Distributions Analysis")
     logger.info("=" * 80)
     
-    # Check if table already exists
-    if OUTPUT_TABLE.exists():
-        try:
-            logger.info(f"Loading existing data from {OUTPUT_TABLE}")
-            # Read all sheets and combine
-            all_sheets = pd.read_excel(OUTPUT_TABLE, sheet_name=None, engine='openpyxl')
-            df = pd.concat(all_sheets.values(), ignore_index=True)
-        except Exception as e:
-            logger.warning(f"Failed to load existing table ({e}), regenerating...")
-            if OUTPUT_TABLE.exists():
-                OUTPUT_TABLE.unlink()
-            df = process_data()
+    paths = get_paths(
+        SCRIPT_NAME,
+        figure_label=figure_label,
+        figure_number=figure_number,
+        source_data_ext=".xlsx",
+    )
+    if not regenerate and paths.source_data.exists():
+        df = load_source_data(paths.source_data)
     else:
-        logger.info("Processing data (table not found)...")
         df = process_data()
-    
-    # Generate plots
-    plot_from_table(df)
+        save_source_data(df, paths.source_data)
+    plot_from_table(df, paths)
     
     logger.success("NMDeff distributions analysis complete!")
 

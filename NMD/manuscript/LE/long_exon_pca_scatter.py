@@ -86,9 +86,17 @@ def process_data():
     logger.info(f"Variance explained: PC1={variance_ratios[0]*100:.1f}%, "
                f"PC2={variance_ratios[1]*100:.1f}%")
     
+    # Legacy PCA score tables used generic exon fields; these have always
+    # represented CDS exons in this analysis.
+    if 'cds_exon_number' not in scores_df.columns:
+        scores_df['cds_exon_number'] = scores_df['exon_idx']
+    if 'cds_exon_length_nt' not in scores_df.columns:
+        scores_df['cds_exon_length_nt'] = scores_df['exon_length']
+
     # Prepare source data
-    source_data = scores_df[['gene_name', 'transcript_id', 'exon_idx', 
-                             'exon_length', 'PC1', 'PC2']].copy()
+    source_data = scores_df[['gene_name', 'transcript_id', 'exon_idx',
+                             'cds_exon_number', 'exon_length',
+                             'cds_exon_length_nt', 'PC1', 'PC2']].copy()
     
     return source_data, variance_ratios
 
@@ -129,8 +137,8 @@ def plot_pca_scatter(source_data, variance_ratios):
                   facecolors='none', edgecolors=EXTREME_COLOR, 
                   linewidths=2.5, zorder=4)
         gene_name = source_data.iloc[idx]['gene_name']
-        exon_num = int(source_data.iloc[idx]['exon_idx'])
-        label = f"{gene_name} ex{exon_num}"
+        exon_num = int(source_data.iloc[idx]['cds_exon_number'])
+        label = f"{gene_name} CDS ex{exon_num}"
         ax.annotate(label, 
                    xy=(pc1[idx], pc2[idx]),
                    xytext=(0, 0), textcoords='offset points',
@@ -151,7 +159,7 @@ def plot_pca_scatter(source_data, variance_ratios):
                 ax.scatter(pc1[idx], pc2[idx], s=MARKER_SIZE*3, 
                           facecolors='none', edgecolors=HIGHLIGHT_COLOR, 
                           linewidths=2.5, zorder=4)
-                label = f"{gene_name} ex{exon_idx}"
+                label = f"{gene_name} CDS ex{exon_idx}"
                 ax.annotate(label, 
                            xy=(pc1[idx], pc2[idx]),
                            xytext=(0, 0), textcoords='offset points',

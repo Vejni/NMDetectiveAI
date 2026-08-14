@@ -34,6 +34,10 @@ from NMD.data.preprocessing import (
     apply_frameshift_correction,
     apply_threshold_filter,
     apply_transcript_length_filter,
+    apply_cancer_gene_exclusion,
+    apply_chrX_exclusion,
+    apply_mappability_filter,
+    join_purity_ploidy,
     center_nmd_efficiency,
     apply_regression_correction,
 )
@@ -53,61 +57,62 @@ GTEX_FILE = RAW_DATA_DIR / "PTC" / "GTEx.txt"
 PLOT_TITLE = "Interreplicate correlation \n of ASE NMD efficiency"
 PLOT_TITLE_FONTSIZE = 18
 
-def load_and_preprocess_data() -> pd.DataFrame:
+def _preprocess_unaggregated_data(file_path: Path, var_type: str) -> pd.DataFrame:
+    """Apply final preprocessing through regression without aggregating replicates.
+
+    Somatic-overlap removal is intentionally disabled because this panel measures
+    agreement between the same variants in somatic, germline, and GTEx data.
     """
-    Load raw data and apply preprocessing steps up to (but not including) aggregation.
-    
-    Returns:
-        DataFrame with preprocessed individual variant observations
-    """
-    logger.info(f"Loading raw data from {RAW_DATA_FILE}")
-    df = pd.read_csv(RAW_DATA_FILE, sep='\t')
-    logger.info(f"Loaded {len(df)} variants")
-    
-    # Create default config (no somatic overlap removal for somatic data)
-    config = DatasetConfig(somatic_overlap_removal="none")
-    
-    # Apply preprocessing steps
-    logger.info("Applying preprocessing steps...")
-    
-    # Step 1: Create rule labels and impute halflife
-    df = create_rule_labels(df)
-    df = impute_rna_halflife(df)
-    
-    # Step 2: Expression/CV filtering
-    if config.apply_expression_filter:
-        logger.info("Applying expression/CV filter...")
-        df = apply_lenient_expression_filter(df, config)
-    
-    # Step 3: Splice site filtering
-    if config.apply_splice_filter:
-        logger.info("Applying splice site filter...")
-        df = apply_splice_site_filter(df, config)
-    
-    # Step 4: Frameshift correction
-    if config.apply_frameshift_correction:
-        logger.info("Applying frameshift correction...")
-        df = apply_frameshift_correction(df)
-    
-    # Step 5: Fill NA values
+    logger.info(f"Loading {var_type} data from {file_path}")
+    df = pd.read_csv(file_path, sep="\t")
+    config = DatasetConfig(
+        somatic_overlap_removal="none",
+        apply_purity_ploidy_join=True,
+    )
+
     df["exons_length_postPTC"] = df["exons_length_postPTC"].fillna(0)
     df["exons_length_prePTC"] = df["exons_length_prePTC"].fillna(0)
     df["UTR3s_length"] = df["UTR3s_length"].fillna(0)
     df["UTR5s_length"] = df["UTR5s_length"].fillna(0)
-    
-    # Step 6: Center NMD efficiency
+
+    df = create_rule_labels(df)
+    df = impute_rna_halflife(df)
+    if var_type == "somatic":
+        if config.exclude_cancer_genes:
+            df = apply_cancer_gene_exclusion(df, config)
+        if config.apply_purity_ploidy_join:
+            df = join_purity_ploidy(df, config)
+        if config.apply_expression_filter:
+            df = apply_lenient_expression_filter(df, config)
+    if config.exclude_chrX:
+        df = apply_chrX_exclusion(df, config)
+    if config.apply_mappability_filter:
+        df = apply_mappability_filter(df, config)
+    if config.apply_splice_filter:
+        df = apply_splice_site_filter(df, config)
+    if config.apply_vaf_filter and (
+        var_type == "germline" or (var_type == "gtex" and config.apply_vaf_filter_to_gtex)
+    ):
+        df = apply_vaf_filter(df, config)
+    if config.apply_expression_filter and var_type == "somatic":
+        df = apply_strict_val_expression_filter(df, config)
+    if config.apply_frameshift_correction:
+        df = apply_frameshift_correction(df)
     if config.center_nmd_efficiency:
-        logger.info("Centering NMD efficiency...")
         df = center_nmd_efficiency(df)
-    
-    # Step 7: Regression correction
     if config.apply_regression_correction:
-        logger.info("Applying regression correction...")
         df = apply_regression_correction(df, config)
-    
-    logger.info(f"Preprocessing complete. Retained {len(df)} variants")
-    
+    if config.apply_threshold_filter:
+        df = apply_threshold_filter(df, config)
+    if config.apply_transcript_length_filter:
+        df = apply_transcript_length_filter(df, var_type, config)
+    logger.info(f"Final unaggregated {var_type} data: {len(df)} variants")
     return df
+
+
+def load_and_preprocess_data() -> pd.DataFrame:
+    """Load final-filtered somatic observations without aggregating replicates."""
+    return _preprocess_unaggregated_data(RAW_DATA_FILE, "somatic")
 
 
 def identify_replicate_ptcs(df: pd.DataFrame) -> pd.DataFrame:
@@ -468,76 +473,15 @@ def load_and_preprocess_germline_data(file_path: Path) -> pd.DataFrame:
     Returns:
         DataFrame with preprocessed variants including NMD group classification
     """
-    logger.info(f"Loading germline data from {file_path}")
-    df = pd.read_csv(file_path, sep='\t')
-    logger.info(f"Loaded {len(df)} variants")
-    
-    # Create default config
-    config = DatasetConfig(somatic_overlap_removal="none")
-    
-    # Determine variant type
+    """Load final-filtered germline or GTEx observations without aggregation."""
     var_type = "gtex" if "GTEx" in str(file_path) else "germline"
-    
-    # Apply same preprocessing steps as somatic (without aggregation)
-    logger.info("Applying preprocessing steps...")
-    
-    df = create_rule_labels(df)
-    df = impute_rna_halflife(df)
-    
-    # Skip expression/CV filtering for germline (somatic only)
-    
-    # Splice site filtering
-    if config.apply_splice_filter:
-        logger.info("Applying splice site filter...")
-        df = apply_splice_site_filter(df, config)
-    
-    # VAF filtering (germline only)
-    if config.apply_vaf_filter and var_type == "germline":
-        logger.info("Applying VAF filter...")
-        df = apply_vaf_filter(df, config)
-    
-    # Frameshift correction
-    if config.apply_frameshift_correction:
-        logger.info("Applying frameshift correction...")
-        df = apply_frameshift_correction(df)
-    
-    # Fill NA values
-    df["exons_length_postPTC"] = df["exons_length_postPTC"].fillna(0)
-    df["exons_length_prePTC"] = df["exons_length_prePTC"].fillna(0)
-    df["UTR3s_length"] = df["UTR3s_length"].fillna(0)
-    df["UTR5s_length"] = df["UTR5s_length"].fillna(0)
-    
-    # Center NMD efficiency
-    if config.center_nmd_efficiency:
-        logger.info("Centering NMD efficiency...")
-        df = center_nmd_efficiency(df)
-    
-    # Regression correction
-    if config.apply_regression_correction:
-        logger.info("Applying regression correction...")
-        df = apply_regression_correction(df, config)
-    
-    # Threshold filtering (remove extreme values)
-    if config.apply_threshold_filter:
-        logger.info("Applying threshold filter...")
-        df = apply_threshold_filter(df, config)
-    
-    # Transcript length filtering
-    if config.apply_transcript_length_filter:
-        logger.info("Applying transcript length filter...")
-        df = apply_transcript_length_filter(df, var_type, config)
-    
-    # Add NMD group classification
+    df = _preprocess_unaggregated_data(file_path, var_type)
     def get_nmd_group(row):
         if row['Last_Exon'] == 1 or row['Penultimate_Exon'] == 1 or row['Start_Prox'] == 1 or row['Long_Exon'] == 1:
             return 'NMD evading (any rule)'
         else:
             return 'NMD triggering (no rule)'
-    
     df['nmd_group'] = df.apply(get_nmd_group, axis=1)
-    
-    logger.info(f"Preprocessing complete. Retained {len(df)} variants")
-    
     return df
 
 

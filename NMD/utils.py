@@ -158,17 +158,24 @@ def prepare_for_interp(x, y):
     return unique_x, unique_y
 
 
-def copy_preprocessing_configs(model_output_dir: Path, processed_data_dir: Path):
+def copy_preprocessing_configs(
+    model_output_dir: Path,
+    processed_data_dir: Path,
+    dataset_names=("somatic_TCGA", "germline_TCGA", "GTEx"),
+):
     """
-    Copy all preprocessing configuration files to model output directory.
-    
+    Copy preprocessing configuration files to a model/training output directory, so it's always
+    possible to check exactly which DatasetConfig settings produced the data a given run used
+    (e.g. for `train_ptc_cv --experiment-name X`, pass the X-suffixed CV dataset names here).
+
     Args:
-        model_output_dir: Directory where the model is saved
+        model_output_dir: Directory where the model/training run output is saved
         processed_data_dir: Directory containing processed PTC datasets
+        dataset_names: Dataset name(s) (under PROCESSED_DATA_DIR/PTC) whose
+            `{name}_preprocessing_config.txt` should be copied. Defaults to the three
+            standard-pipeline dataset names for backward compatibility.
     """
-    datasets = ["somatic_TCGA", "germline_TCGA", "GTEx"]
-    
-    for dataset_name in datasets:
+    for dataset_name in dataset_names:
         preprocessing_config_path = processed_data_dir / "PTC" / f"{dataset_name}_preprocessing_config.txt"
         
         if preprocessing_config_path.exists():

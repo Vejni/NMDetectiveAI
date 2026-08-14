@@ -15,6 +15,7 @@ from NMD.config import (
     FIGURES_DIR,
     CONTRASTING_2_COLOURS
 )
+from NMD.manuscript.output import get_paths
 
 
 # ============================================================================
@@ -22,9 +23,10 @@ from NMD.config import (
 # ============================================================================
 
 # Paths
-INPUT_TABLE = TABLES_DIR / "manuscript" / "supplementary" / "hyperparameter_sweep.csv"
+INPUT_TABLE = TABLES_DIR / "manuscript" / "supplementary" / "wandb_export_2026-08-13T16_25_01.790+02_00.csv"
 OUTPUT_FIGURE = FIGURES_DIR / "manuscript" / "supplementary" / "hyperparameter_sweep.png"
 OUTPUT_FIGURE_PDF = FIGURES_DIR / "manuscript" / "supplementary" / "hyperparameter_sweep.pdf"
+SCRIPT_NAME = "hyperparameter_sweep"
 PLOT_TITLE = "Hyperparameter search results"
 
 # Plot parameters
@@ -46,17 +48,37 @@ def process_data():
     
     # Load sweep results
     logger.info(f"Loading sweep results from {INPUT_TABLE}")
-    df = pd.read_csv(INPUT_TABLE)
+    export = pd.read_csv(INPUT_TABLE)
+    if "Best Val Loss" not in export.columns:
+        raise ValueError("W&B export must contain a 'Best Val Loss' column")
+
+    # W&B exports runs in sweep order but do not include the numeric
+    # configuration index expected by the figure.
+    df = pd.DataFrame({
+        "Index": range(1, len(export) + 1),
+        "Best Val Loss": export["Best Val Loss"].astype(float),
+    })
     logger.info(f"Loaded {len(df)} hyperparameter configurations")
     
     return df
+
+
+def save_source_data(df, source_path):
+    """Save the sweep results used to generate FigS4."""
+    df.to_csv(source_path, index=False)
+    logger.info(f"Saved source data to {source_path}")
+
+
+def load_source_data(source_path):
+    """Load FigS4 source data."""
+    return pd.read_csv(source_path)
 
 
 # ============================================================================
 # PLOTTING
 # ============================================================================
 
-def plot_from_table(df):
+def plot_from_table(df, paths):
     """Generate scatter plot with running minimum from processed data."""
     logger.info("Generating plot...")
     
@@ -86,10 +108,10 @@ def plot_from_table(df):
         ax.scatter(selected_row[id_col], selected_row[loss_col],
                    color=COLOR_SELECTED, s=200, marker='o',
                    edgecolors='white', linewidths=2,
-                   label='NMDetectiveAI', zorder=5)
+                   label='Final configuration', zorder=5)
         
         # Add annotation with increased y offset
-        ax.annotate('NMDetectiveAI',
+        ax.annotate('Final configuration',
                    xy=(selected_row[id_col].values[0], selected_row[loss_col].values[0]),
                    xytext=(10, 30), textcoords='offset points',
                    fontsize=14, fontweight='bold',
@@ -110,17 +132,15 @@ def plot_from_table(df):
     ax.legend(fontsize=12, frameon=True, fancybox=True, shadow=True)
     
     # Set x-axis to show integer ticks
-    ax.set_xticks(range(0, len(df) + 1, 5))
+    ax.set_xticks(range(1, len(df) + 1, 5))
     
     plt.title(PLOT_TITLE, fontsize=16, fontweight='bold')
     plt.tight_layout()
     
-    # Save figure
-    OUTPUT_FIGURE.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUTPUT_FIGURE, dpi=DPI, bbox_inches='tight')
-    fig.savefig(OUTPUT_FIGURE_PDF, bbox_inches='tight')
-    logger.info(f"Saved figure to {OUTPUT_FIGURE}")
-    logger.info(f"Saved PDF to {OUTPUT_FIGURE_PDF}")
+    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
+    fig.savefig(paths.figure_pdf, bbox_inches='tight')
+    logger.info(f"Saved figure to {paths.figure_png}")
+    logger.info(f"Saved PDF to {paths.figure_pdf}")
     
     plt.close(fig)
 
@@ -129,18 +149,28 @@ def plot_from_table(df):
 # MAIN FUNCTION
 # ============================================================================
 
-def main():
-    """Main execution function."""
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate FigS4 from the hyperparameter sweep results."""
     logger.info("=" * 80)
     logger.info("Hyperparameter Sweep Visualization")
     logger.info("=" * 80)
     
-    # Check if table already exists
-    logger.info("Processing data (table not found)...")
-    df = process_data()
+    paths = get_paths(
+        SCRIPT_NAME,
+        figure_label=figure_label,
+        figure_number=figure_number,
+        source_data_ext=".csv",
+    )
+    if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
+        df = load_source_data(paths.source_data)
+        logger.info(f"Loaded source data from {paths.source_data}")
+    else:
+        df = process_data()
+        if paths.is_manuscript_mode:
+            save_source_data(df, paths.source_data)
     
     # Generate plot
-    plot_from_table(df)
+    plot_from_table(df, paths)
     
     logger.success("Hyperparameter sweep visualization complete!")
 

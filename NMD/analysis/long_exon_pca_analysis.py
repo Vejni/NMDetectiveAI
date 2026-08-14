@@ -46,6 +46,22 @@ def load_exon_data(gene_name, transcript_id, exon_idx):
     return pd.read_csv(exon_file)
 
 
+def normalize_cds_exon_metadata(df: pd.DataFrame) -> pd.DataFrame:
+    """Add explicit CDS-exon metadata to legacy long-exon analysis tables."""
+    df = df.copy()
+    legacy_columns = {
+        "cds_exon_number": "exon_idx",
+        "cds_exon_length_nt": "exon_length",
+    }
+    for explicit_column, legacy_column in legacy_columns.items():
+        if explicit_column not in df.columns:
+            logger.warning(
+                f"Missing {explicit_column}; deriving it from legacy {legacy_column}."
+            )
+            df[explicit_column] = df[legacy_column]
+    return df
+
+
 def run_pca_analysis():
     """Load curve fitting results and perform PCA on interpolated curves."""
     logger.info(f"Loading curve fitting results from {CURVE_FITS_FILE}")
@@ -53,7 +69,7 @@ def run_pca_analysis():
     if not CURVE_FITS_FILE.exists():
         raise FileNotFoundError(f"Curve fitting results not found at {CURVE_FITS_FILE}")
     
-    fits_df = pd.read_csv(CURVE_FITS_FILE)
+    fits_df = normalize_cds_exon_metadata(pd.read_csv(CURVE_FITS_FILE))
     logger.info(f"Loaded {len(fits_df)} exon curve fits")
     
     # Filter out exons with decreasing NMD efficiency (negative slope)
@@ -128,8 +144,10 @@ def run_pca_analysis():
         logger.info(f"  PC{i+1}: {pca.explained_variance_ratio_[i]*100:.1f}%")
     
     # Prepare PC scores dataframe
-    scores_data = fits_df_clean[['gene_name', 'transcript_id', 'exon_idx', 
-                                  'exon_length', 'linear_r2', 'linear_mse']].copy()
+    scores_data = fits_df_clean[['gene_name', 'transcript_id', 'exon_idx',
+                                  'cds_exon_number', 'exon_length',
+                                  'cds_exon_length_nt', 'linear_r2',
+                                  'linear_mse']].copy()
     for i in range(N_PCS):
         scores_data[f'PC{i+1}'] = X_pca[:, i]
     

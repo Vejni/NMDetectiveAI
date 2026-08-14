@@ -32,7 +32,7 @@ from NMD.config import (
 # Input/output paths
 GW_PREDICTIONS_DIR = TABLES_DIR / "GW"
 OUTPUT_TABLE = TABLES_DIR / "penultimate_exon_genome_wide.xlsx"
-SUPPL_TABLE = PROJ_ROOT / "manuscript" / "tables" / "penultimate_exon_fits.csv"
+SUPPL_TABLE = PROJ_ROOT / "manuscript" / "supplementary" / "tables" / "penultimate_exon_fits.csv"
 OUTPUT_FIGURE = FIGURES_DIR / "manuscript" / "supplementary" / "penultimate_exon_4pl_distributions.png"
 OUTPUT_FIGURE_PDF = FIGURES_DIR / "manuscript" / "supplementary" / "penultimate_exon_4pl_distributions.pdf"
 

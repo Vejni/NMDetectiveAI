@@ -380,7 +380,7 @@ def fit_sigmoids_to_predictions(
     
     Args:
         fitness_file: Path to DMS fitness data
-        model_path: Path to NMDetectiveAI model (default: MODELS_DIR/NMDetectiveAI.pt)
+        model_path: Path to NMDetectiveAI model (default: MODELS_DIR/NMDetectiveAI_fin.pt)
         sequences_file: Path to pre-processed sequences pickle (default: PROCESSED_DATA_DIR/DMS_SP/processed_sequences.pkl)
         output_file: Path to save sigmoid parameters (default: TABLES_DIR/SP/sigmoid_params_predictions.csv)
     
@@ -398,7 +398,7 @@ def fit_sigmoids_to_predictions(
     if fitness_file is None:
         fitness_file = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
     if model_path is None:
-        model_path = MODELS_DIR / "NMDetectiveAI.pt"
+        model_path = MODELS_DIR / "NMDetectiveAI_fin.pt"
     if sequences_file is None:
         sequences_file = PROCESSED_DATA_DIR / "DMS_SP" / "processed_sequences.pkl"
     if output_file is None:

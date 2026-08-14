@@ -57,7 +57,7 @@ def process_data():
     
     # Calculate Spearman correlations
     features = ['exon_length', 'exon_idx', 'linear_r2', 'linear_rse']
-    feature_labels = ['Exon length', 'Exon number', 'Linear fit R²', 'Linear fit RSE']
+    feature_labels = ['CDS exon length', 'CDS exon number', 'Linear fit R²', 'Linear fit RSE']
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
     
     correlations = []
@@ -86,7 +86,7 @@ def plot_correlations(source_data):
     fig, ax = plt.subplots(figsize=FIGURE_SIZE)
     
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
-    features = ['Exon length', 'Exon number', 'Linear fit R²', 'Linear fit RSE']
+    features = ['CDS exon length', 'CDS exon number', 'Linear fit R²', 'Linear fit RSE']
     x_positions = np.arange(len(pcs))
     width = 0.2  # Width for 4 bars
     
