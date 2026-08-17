@@ -344,6 +344,8 @@ def process_all_transcripts(gw_dir, output_dir, min_length=400):
                 continue
             
             transcripts_with_long_exons += 1
+            total_cds_length = sum(len(cds_exon) for cds_exon in transcript.cdss)
+            total_cds_exons = len(transcript.cdss)
             
             # Calculate 5'UTR offset for coordinate conversion
             # ptc_position is in transcript coords (includes 5'UTR),
@@ -380,6 +382,9 @@ def process_all_transcripts(gw_dir, output_dir, min_length=400):
                     'cds_exon_length_nt': int(exon_df['cds_exon_length_nt'].iloc[0]),
                     'exon_start': int(exon_df['exon_start'].iloc[0]),
                     'exon_end': int(exon_df['exon_end'].iloc[0]),
+                    'cds_exon_number_from_3_prime': total_cds_exons - int(exon_idx) + 1,
+                    'cds_length_from_5_prime_kb': (int(exon_df['exon_start'].iloc[0]) - 1) / 1000,
+                    'cds_length_from_3_prime_kb': (total_cds_length - int(exon_df['exon_end'].iloc[0])) / 1000,
                     'n_points': len(x)
                 }
                 

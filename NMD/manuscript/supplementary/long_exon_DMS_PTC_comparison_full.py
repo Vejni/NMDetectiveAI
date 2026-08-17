@@ -63,7 +63,7 @@ SUBLIB_RANGES = {
     '1000bps': (850, 1150),
     '1500bps': (1250, 1750),
     '2500bps': (2250, 2750),
-    '3000bps': (2750, 3250),
+    '3000bps': (2850, 3150),
     '3426bps': (3250, 5000),
 }
 
@@ -79,7 +79,7 @@ TCGA_COLOR = 'lightgray'
 PREDICTION_COLOR = COLOURS[6]  # Color for AI predictions
 SCRIPT_NAME = "long_exon_DMS_PTC_comparison_full"
 
-FIGURE_SIZE_COMBINED = (14, 10)
+FIGURE_SIZE_COMBINED = (20, 15)
 DPI = 300
 
 # ============================================================================
@@ -262,9 +262,8 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
         raise ValueError("FigS10 requires AI predictions before plotting")
     logger.info("Creating figure with scatter plots...")
     
-    # Create figure with gridspec for flexible layout (3x3 grid)
-    fig = plt.figure(figsize=(18, 16))
-    gs = fig.add_gridspec(1, 1)
+    fig = plt.figure(figsize=FIGURE_SIZE_COMBINED)
+    gs = fig.add_gridspec(1, 1, top=0.92, bottom=0.16)
 
     # -------------------------------------------------------------------------
     # Faceted scatter plots in a 3x3 grid for selected exon lengths
@@ -272,7 +271,7 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
     n_selected = len(SELECTED_EXON_LENGTHS)
     n_rows = 3
     n_cols = 3
-    gs_scatter = gs[0].subgridspec(n_rows, n_cols, hspace=0.18, wspace=0.15)
+    gs_scatter = gs[0].subgridspec(n_rows, n_cols, hspace=0.32, wspace=0.16)
     
     # First pass: collect all y values to determine common y-axis limits
     all_y_values = []
@@ -311,6 +310,8 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
     y_max = np.max(all_y_values)
     y_padding = (y_max - y_min) * 0.05
     common_ylim = (y_min - y_padding, y_max + y_padding)
+    legend_handles = None
+    legend_labels = None
     
     for i, exon_len in enumerate(SELECTED_EXON_LENGTHS):
         row = i // n_cols
@@ -323,11 +324,18 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
         else:
             exon_data = dms[dms['exon_length'] == exon_len]
         
+        pearson_stats = []
+
         # Plot all DMS points in yellow
         if len(exon_data) > 0:
             ax.scatter(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'], 
                       alpha=0.6, s=30, color=DMS_COLOR, 
-                      label=f'DMS measurements (n={len(exon_data)})', zorder=3)
+                      label='DMS measurements', zorder=3)
+            pearson_stats.append(
+                "DMS "
+                f"(n={len(exon_data)}): "
+                f"{stats.pearsonr(-exon_data['PTC_EJC_dist'], exon_data['NMDeff']).statistic:.2f}"
+            )
         
         # Add AI predictions if available
         if predictions_df is not None:
@@ -340,25 +348,13 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
                 # Invert x-axis for predictions to match DMS/TCGA orientation
                 ax.scatter(pred_data['PTC_EJC_dist'] - (pred_data['PTC_EJC_dist'].max()+1), pred_data['NMDeff_Predicted'], 
                           alpha=0.4, s=15, color=PREDICTION_COLOR, marker='x',
-                          label=f'NMDetective-AI predictions (n={len(pred_data)})', zorder=2)
+                          label='NMDetective-AI predictions', zorder=2)
                 
-                # Calculate R² and Spearman correlation with DMS observations
-                if len(exon_data) > 0:
-                    # Merge predictions with DMS data on PTC_EJC_dist
-                    merged = exon_data.merge(pred_data, on='PTC_EJC_dist', suffixes=('_dms', '_pred'))
-                    
-                    if len(merged) > 0:
-                        # Calculate R² 
-                        r_squared = r2_score(merged['NMDeff_dms'], merged['NMDeff_Predicted'])
-                        
-                        # Calculate Spearman correlation
-                        spearman_corr, spearman_p = stats.spearmanr(merged['NMDeff_dms'], merged['NMDeff_Predicted'])
-                        
-                        # Add text annotation with metrics
-                        ax.text(0.98, 0.95, f'AI fit: R²={r_squared:.2f}, Spearman ρ={spearman_corr:.2f}',
-                               transform=ax.transAxes, 
-                               bbox=dict(boxstyle="round,pad=0.2", facecolor=PREDICTION_COLOR, alpha=0.3),
-                               verticalalignment='top', horizontalalignment='right', fontsize=10, fontweight='bold')
+                pearson_stats.append(
+                    "NMDetective-AI "
+                    f"(n={len(pred_data)}): "
+                    f"{stats.pearsonr(pred_data['PTC_EJC_dist'], pred_data['NMDeff_Predicted']).statistic:.2f}"
+                )
         
         # Add corresponding TCGA data if available
         if exon_len in SUBLIB_RANGES:
@@ -370,14 +366,15 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             # (these are impossible and indicate data inconsistencies)
             ptc_sublib = ptc_sublib[ptc_sublib['PTC_EJC_dist'] <= ptc_sublib['PTC_CDS_exon_length']]
             
-            #if len(ptc_sublib) > 0:
-            #    ax.scatter(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col], 
-            #              alpha=0.5, s=20, color=TCGA_COLOR, marker='s', 
-            #              label=f'TCGA (n={len(ptc_sublib)})')
             if len(ptc_sublib) > 0:
                 ax.scatter(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col], 
                           alpha=0.5, s=20, color=TCGA_COLOR, marker='s', 
-                          label=f'TCGA PTCs (n={len(ptc_sublib)})')
+                          label='TCGA PTCs')
+                pearson_stats.append(
+                    "TCGA "
+                    f"(n={len(ptc_sublib)}): "
+                    f"{stats.pearsonr(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col]).statistic:.2f}"
+                )
         
         # Fit and plot linear regression for DMS data
         if len(exon_data) > 1:
@@ -391,12 +388,6 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             ax.plot(x_range, p(x_range), color='darkgoldenrod', alpha=0.8, linewidth=2, 
                     label=f'DMS linear fit ({slope_per_100nt:.3f}/100 nt)')
             
-            # Calculate Pearson correlation for DMS data
-            correlation = np.corrcoef(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'])[0, 1]
-            ax.text(0.02, 0.98, f'Pearson r (DMS) = {correlation:.2f}', transform=ax.transAxes,
-                    bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8),
-                    verticalalignment='top', fontsize=10, fontweight='bold')
-        
         # Add linear fit for TCGA data if available
         if exon_len in SUBLIB_RANGES and len(ptc_sublib) > 1:
             z_ptc = np.polyfit(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col], 1)
@@ -424,24 +415,20 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             ci_ptc = t_val * np.sqrt(mse_ptc * (1/n + (x_range_ptc - x_mean_ptc)**2 / sxx_ptc))
             
             # CI
-            ci_label = f'TCGA 95% CI (n={n})'
             ax.fill_between(x_range_ptc, y_pred_ptc - ci_ptc, y_pred_ptc + ci_ptc, 
-                           color='darkgray', alpha=0.2, label=ci_label)
+                           color='darkgray', alpha=0.2, label='TCGA 95% CI')
             
-            # Calculate Pearson correlation for TCGA data
-            ptc_correlation = np.corrcoef(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col])[0, 1]
-            ax.text(0.02, 0.90, f'Pearson r (TCGA) = {ptc_correlation:.2f}', transform=ax.transAxes,
-                    bbox=dict(boxstyle="round,pad=0.2", facecolor='darkgray', alpha=0.6),
-                    verticalalignment='top', fontsize=10, fontweight='bold')
-        
-            # Calculate spearman correlation between DMS data and TCGA fit
-            if len(exon_data) > 1 and len(ptc_sublib) > 1:
-                # Get predicted values from TCGA fit for DMS x values
-                tcga_fit_for_dms = slope_ptc * -exon_data['PTC_EJC_dist'] + intercept_ptc
-                spearman_corr, spearman_p = stats.spearmanr(exon_data['NMDeff'], tcga_fit_for_dms)
-                ax.text(0.02, 0.82, f'Spearman ρ (DMS vs TCGA fit) = {spearman_corr:.2f}\np={spearman_p:.3e}', transform=ax.transAxes,
-                        bbox=dict(boxstyle="round,pad=0.2", facecolor='lightgray', alpha=0.6),
-                        verticalalignment='top', fontsize=10)
+
+        ax.text(
+            0.98,
+            0.98,
+            "Pearson r\n" + "\n".join(pearson_stats),
+            transform=ax.transAxes,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.9),
+            verticalalignment="top",
+            horizontalalignment="right",
+            fontsize=10,
+        )
 
         # Only show x-axis label on bottom row
         if row == n_rows - 1:
@@ -457,11 +444,24 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             ax.tick_params(axis='x', labelsize=12)
         
         ax.set_ylim(common_ylim)  # Set common y-axis limits
-        ax.set_title(f'Exon Length: {exon_len}', fontsize=14, pad=2)
-        ax.legend(loc='lower right', fontsize=9, title='Data and fits', title_fontsize=9)
+        ax.set_title(f'Exon Length: {exon_len}', fontsize=14, pad=8)
+        if legend_handles is None:
+            legend_handles, legend_labels = ax.get_legend_handles_labels()
         ax.grid(True, alpha=0.3)
     
-    fig.suptitle(PLOT_TITLE, fontsize=20, fontweight='bold')
+    legend_ax = fig.add_subplot(gs_scatter[2, 2])
+    legend_ax.axis('off')
+    legend_ax.legend(
+        legend_handles,
+        legend_labels,
+        loc="center",
+        ncol=1,
+        fontsize=9,
+        title="Data and fits",
+        title_fontsize=9,
+        frameon=False,
+    )
+    fig.suptitle(PLOT_TITLE, fontsize=20, fontweight='bold', y=0.975)
     return fig
 
 # ============================================================================

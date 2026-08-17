@@ -55,7 +55,6 @@ from NMD.manuscript.SPvar import (
     start_prox_examples,
     start_prox_correlations,
     start_prox_predictions,
-    start_prox_comparison,
     start_prox_clustering,
 )
 from NMD.manuscript.selection import (
@@ -83,7 +82,16 @@ from NMD.manuscript.supplementary import (
     context_downstream_trinuc,
     gnomad_logodds_correlation,
     DMS_interreplicate_correlations_full,
+    DMS_interreplicate_correlations_all,
+    DMS_interreplicate_correlations_filtered,
     DMS_PE_raw,
+    DMS_LE_raw,
+    DMS_LE_exon_length,
+    DMS_stop_codon_levels,
+    DMS_spliceai_scores,
+    SPreinit_raw_non_aug,
+    SPreinit_raw_aug,
+    SPreinit_downstream_trinuc,
 )
 
 from NMD.manuscript.output import get_paths
@@ -125,8 +133,7 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("c", start_prox_pca, ".csv"),
         ("d", start_prox_correlations, ".csv"),
         ("e", start_prox_predictions, ".csv"),
-        ("f", start_prox_comparison, ".csv"),
-        ("g", start_prox_clustering, ".csv"),
+        ("f", start_prox_clustering, ".csv"),
     ],
     "Fig7": [
         ("b", reinit_boxplot, ".csv"),
@@ -157,19 +164,39 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("", hyperparameter_sweep, ".csv"),
     ],
     "FigS5": [
-        ("a", DMS_interreplicate_correlations_full, ".xlsx"),
+        ("a", DMS_interreplicate_correlations_all, ".xlsx"),
+        ("b", DMS_interreplicate_correlations_filtered, ".xlsx"),
+        ("c", DMS_stop_codon_levels, ".xlsx"),
     ],
     "FigS6": [
         ("", DMS_PE_raw, ".csv"),
     ],
+    "FigS7": [
+        ("", penultimate_exon_genome_wide, ".xlsx"),
+    ],
+    "FigS8": [
+        ("", DMS_LE_raw, ".csv"),
+    ],
+    "FigS9": [
+        ("a", DMS_LE_exon_length, ".csv"),
+    ],
     "FigS10": [
         ("", long_exon_DMS_PTC_comparison_full, ".xlsx"),
+    ],
+    "FigS11": [
+        ("", top_long_exons, ".xlsx"),
     ],
     "FigS12": [
         ("", SP_all_raw, ".csv"),
     ],
     "FigS13": [
         ("", SP_all_NMDeff_Norm, ".csv"),
+    ],
+    "FigS15": [
+        ("a", SPreinit_raw_non_aug, ".csv"),
+        ("b", SPreinit_raw_aug, ".csv"),
+        ("c", SPreinit_downstream_trinuc, ".csv"),
+        ("d", DMS_spliceai_scores, ".csv"),
     ],
     "supplementary": [
         #("hyperparameter_sweep", hyperparameter_sweep, ".csv"),
@@ -379,6 +406,7 @@ def gen_supplementary(
     generate_figs(fig="FigS3", regenerate=regenerate)
     generate_figs(fig="FigS4", regenerate=regenerate)
     generate_figs(fig="FigS5", regenerate=regenerate)
+    generate_figs(fig="FigS7", regenerate=regenerate)
     generate_figs(fig="FigS12", regenerate=regenerate)
     generate_figs(fig="FigS13", regenerate=regenerate)
     generate_figs(fig="supplementary", regenerate=regenerate)

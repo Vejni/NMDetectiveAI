@@ -31,14 +31,20 @@ def variant_class(ref, alt):
     return "other"
 
 
-def signed_indel_class(ref, alt):
-    """Return a signed indel-length class using the project's Ref/Alt encoding."""
+def indel_frame_class(ref, alt):
+    """Group one- and two-base indels by their equivalent shifted frame."""
     if ref == "-" and alt != "-":
         length = len(alt)
-        return f"+{length}" if length in {1, 2} else "|indel| >= 3"
+        if length == 1:
+            return "+1 / -2"
+        if length == 2:
+            return "-1 / +2"
     if alt == "-" and ref != "-":
         length = len(ref)
-        return f"-{length}" if length in {1, 2} else "|indel| >= 3"
+        if length == 1:
+            return "-1 / +2"
+        if length == 2:
+            return "+1 / -2"
     return np.nan
 
 
@@ -67,8 +73,8 @@ def indel_stratified_metrics(model, sequences, metadata, device):
     data["variant_class"] = [
         variant_class(ref, alt) for ref, alt in zip(data["Ref"], data["Alt"])
     ]
-    data["signed_indel_class"] = [
-        signed_indel_class(ref, alt) for ref, alt in zip(data["Ref"], data["Alt"])
+    data["indel_frame_class"] = [
+        indel_frame_class(ref, alt) for ref, alt in zip(data["Ref"], data["Alt"])
     ]
     subsets = {
         "overall": data,
@@ -83,17 +89,16 @@ def indel_stratified_metrics(model, sequences, metadata, device):
         }
         for subset, frame in subsets.items()
     )
-    signed_order = ["+1", "-1", "+2", "-2", "|indel| >= 3"]
-    signed_metrics = pd.DataFrame(
+    frame_order = ["+1 / -2", "-1 / +2"]
+    frame_metrics = pd.DataFrame(
         {
             "subset": subset,
-            "spearman": data.loc[data["signed_indel_class"].eq(subset), [LABEL_COL, "prediction"]]
-            .corr(method="spearman")
-            .iloc[0, 1],
+            "n": len(frame := data.loc[data["indel_frame_class"].eq(subset)]),
+            "spearman": frame[[LABEL_COL, "prediction"]].corr(method="spearman").iloc[0, 1],
         }
-        for subset in signed_order
+        for subset in frame_order
     )
-    return broad_metrics, signed_metrics
+    return broad_metrics, frame_metrics
 
 
 def coding_sequence(six_track, utr5_length, cds_length):
@@ -164,7 +169,7 @@ def main():
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     sequences, metadata = heldout_final_data()
     model, device = final_model()
-    metrics, signed_metrics = indel_stratified_metrics(model, sequences, metadata, device)
+    metrics, frame_metrics = indel_stratified_metrics(model, sequences, metadata, device)
     artificial = artificial_indel_predictions(model, metadata, device)
 
     sns.set_theme(style="whitegrid", context="talk")
@@ -174,11 +179,21 @@ def main():
     axes[0].set_ylabel(r"Spearman $\rho$")
     axes[0].set_xlabel("")
     axes[0].tick_params(axis="x", rotation=20)
-    sns.barplot(data=signed_metrics, x="subset", y="spearman", color="#6273a8", ax=axes[1])
-    axes[1].set_title("Signed indel lengths")
+    sns.barplot(data=frame_metrics, x="subset", y="spearman", color="#6273a8", ax=axes[1])
+    axes[1].set_title("Frameshift reading frame")
     axes[1].set_ylabel(r"Spearman $\rho$")
     axes[1].set_xlabel("")
-    axes[1].tick_params(axis="x", rotation=20)
+    axes[1].set_ylim(0, 0.85)
+    for patch, row in zip(axes[1].patches, frame_metrics.itertuples(index=False)):
+        axes[1].annotate(
+            f"$\\rho$={row.spearman:.3f}\nn={row.n}",
+            (patch.get_x() + patch.get_width() / 2, patch.get_height()),
+            ha="center",
+            va="bottom",
+            fontsize=11,
+            xytext=(0, 4),
+            textcoords="offset points",
+        )
     sns.boxplot(data=artificial, x="construct", y="prediction", color="#d06b3c", ax=axes[2])
     sns.stripplot(data=artificial, x="construct", y="prediction", color="#202a44", size=4, ax=axes[2])
     axes[2].set_title("Artificial in-frame indels")

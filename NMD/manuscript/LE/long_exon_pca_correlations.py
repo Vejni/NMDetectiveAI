@@ -1,8 +1,9 @@
 """
 Spearman correlations between exon features and principal components.
 
-Shows how exon length, exon number, and linear fit R2 
-correlate with the first four principal components of NMD efficiency curves.
+Shows how CDS exon length, transcript-relative CDS position, and linear fit
+quality correlate with the first two principal components of NMD efficiency
+curves.
 
 Note: This script uses pre-computed PCA results from NMD.analysis.long_exon_pca_analysis
 """
@@ -30,7 +31,7 @@ PCA_SCORES_FILE = TABLES_DIR / "exon_analysis" / "long_exon_pca_scores.csv"
 N_PCS = 2
 
 # Figure settings
-FIGURE_SIZE = (6, 4)
+FIGURE_SIZE = (9, 5)
 DPI = 300
 
 
@@ -51,13 +52,23 @@ def process_data():
     scores_df = pd.read_csv(PCA_SCORES_FILE)
     logger.info(f"Loaded PC scores for {len(scores_df)} exons")
     
-    # Calculate relative squared error (RMSE normalized by range)
-    # Since predictions are roughly 0-1, we normalize by sqrt(variance) for interpretability
-    scores_df['linear_rse'] = np.sqrt(scores_df['linear_mse'])
-    
     # Calculate Spearman correlations
-    features = ['exon_length', 'exon_idx', 'linear_r2', 'linear_rse']
-    feature_labels = ['CDS exon length', 'CDS exon number', 'Linear fit R²', 'Linear fit RSE']
+    features = [
+        'cds_exon_length_nt',
+        'cds_exon_number',
+        'cds_exon_number_from_3_prime',
+        'cds_length_from_5_prime_kb',
+        'cds_length_from_3_prime_kb',
+        'linear_r2',
+    ]
+    feature_labels = [
+        'CDS exon length',
+        "CDS exon number from 5' end",
+        "CDS exon number from 3' end",
+        "CDS length from 5' end (kb)",
+        "CDS length from 3' end (kb)",
+        'Linear fit R²',
+    ]
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
     
     correlations = []
@@ -86,16 +97,25 @@ def plot_correlations(source_data):
     fig, ax = plt.subplots(figsize=FIGURE_SIZE)
     
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
-    features = ['CDS exon length', 'CDS exon number', 'Linear fit R²', 'Linear fit RSE']
+    features = [
+        'CDS exon length',
+        "CDS exon number from 5' end",
+        "CDS exon number from 3' end",
+        "CDS length from 5' end (kb)",
+        "CDS length from 3' end (kb)",
+        'Linear fit R²',
+    ]
     x_positions = np.arange(len(pcs))
-    width = 0.2  # Width for 4 bars
+    width = 0.12
     
     # Get correlations for each feature
-    colors = [COLOURS[0], COLOURS[1], COLOURS[2], COLOURS[3]] if len(COLOURS) > 3 else ['C0', 'C1', 'C2', 'C3']
+    colors = [
+        COLOURS[index % len(COLOURS)] for index in range(len(features))
+    ] if COLOURS else [f'C{index}' for index in range(len(features))]
     
     for i, (feature, color) in enumerate(zip(features, colors)):
         corrs = source_data[source_data['feature'] == feature]['correlation'].values
-        offset = (i - 1.5) * width  # Center the bars
+        offset = (i - (len(features) - 1) / 2) * width
         bars = ax.bar(x_positions + offset, corrs, width, 
                       label=feature, color=color, alpha=0.8)
         
@@ -108,19 +128,19 @@ def plot_correlations(source_data):
                     fontsize=9, fontweight='bold')
     
     ax.set_xlabel('Principal Component', fontsize=14, fontweight='bold')
-    ax.set_ylabel('Spearman correlation', fontsize=14, fontweight='bold')
+    ax.set_ylabel(r'Spearman $\rho$', fontsize=14, fontweight='bold')
     ax.set_title('Correlation of exon features with PCs', 
                 fontsize=16, fontweight='bold')
     ax.set_xticks(x_positions)
     ax.set_xticklabels(pcs)
-    ax.legend(fontsize=11, loc='best')
+    ax.legend(fontsize=10, loc='upper center', bbox_to_anchor=(0.5, -0.22), ncol=2)
     ax.axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.5)
     ax.grid(True, alpha=0.2, axis='y')
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     ax.tick_params(labelsize=12)
     
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0.18, 1, 1))
     return fig
 
 

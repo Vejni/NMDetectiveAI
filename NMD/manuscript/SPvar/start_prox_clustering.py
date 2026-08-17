@@ -1,5 +1,5 @@
 """
-Clustered heatmap of sigmoid parameters (Fig 6g).
+Clustered heatmap of sigmoid parameters (Fig 6f).
 
 Reads pre-computed sigmoid parameters and cluster assignments (produced by the
 analysis scripts ``dms_sigmoid_fitting`` and ``start_prox_clustering``) and

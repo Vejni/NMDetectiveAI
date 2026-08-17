@@ -25,7 +25,7 @@ PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 PTC_POS_MAX = 250
 
 # Genes to highlight
-HIGHLIGHT_GENES = ["EPHA5", "NF2", "KDM6A", "TP63"]
+HIGHLIGHT_GENES = ["CDKL5", "RUNX1", "NF2", "KDM6A"]
 GENE_COLORS = ["#4daf4a", "#ff7f00", "#a65628", "#f781bf"]
 
 FIGURE_SIZE = (12, 8)

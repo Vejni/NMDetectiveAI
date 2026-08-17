@@ -144,10 +144,21 @@ def run_pca_analysis():
         logger.info(f"  PC{i+1}: {pca.explained_variance_ratio_[i]*100:.1f}%")
     
     # Prepare PC scores dataframe
-    scores_data = fits_df_clean[['gene_name', 'transcript_id', 'exon_idx',
-                                  'cds_exon_number', 'exon_length',
-                                  'cds_exon_length_nt', 'linear_r2',
-                                  'linear_mse']].copy()
+    scores_data = fits_df_clean[
+        [
+            'gene_name',
+            'transcript_id',
+            'exon_idx',
+            'cds_exon_number',
+            'cds_exon_number_from_3_prime',
+            'exon_length',
+            'cds_exon_length_nt',
+            'cds_length_from_5_prime_kb',
+            'cds_length_from_3_prime_kb',
+            'linear_r2',
+            'linear_mse',
+        ]
+    ].copy()
     for i in range(N_PCS):
         scores_data[f'PC{i+1}'] = X_pca[:, i]
     

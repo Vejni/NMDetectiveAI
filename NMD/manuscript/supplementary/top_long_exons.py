@@ -23,12 +23,10 @@ from NMD.config import (
     GENCODE_VERSION,
 )
 from NMD.modeling.predict import predict_transcript_ptcs
+from NMD.manuscript.output import get_paths
 
-# Output paths
-OUTPUT_TABLE = TABLES_DIR / "manuscript/supplementary" / "top_long_exons.xlsx"
-OUTPUT_FIG_PNG = FIGURES_DIR / "manuscript/supplementary" / "top_long_exons.png"
-OUTPUT_FIG_PDF = FIGURES_DIR / "manuscript/supplementary" / "top_long_exons.pdf"
 PLOT_TITLE = "Top 25 longest exons with multiple PTCs: NMDetective-AI predictions vs observations"
+SCRIPT_NAME = "top_long_exons"
 
 # Constants
 MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
@@ -173,10 +171,10 @@ def load_observations_for_exon(gene_name, transcript_id, exon_idx):
     return df[['PTC_CDS_pos', 'NMDeff_Norm']]
 
 
-def process_data():
+def process_data(source_path):
     """
     Process all top exons and generate prediction data.
-    Saves results to OUTPUT_TABLE.
+    Saves the complete plotting table to ``source_path``.
     """
     genome = Genome(GENCODE_VERSION)
     
@@ -257,46 +255,16 @@ def process_data():
             logger.warning(f"Failed to process {gene_name} exon {exon_idx}: {e}")
             continue
     
-    # Convert to DataFrame and save as XLSX with sheets per exon
+    # Retain the complete plotting table so cached source data can regenerate
+    # the figure without rerunning the model.
     df = pd.DataFrame(all_data)
-    OUTPUT_TABLE.parent.mkdir(parents=True, exist_ok=True)
-    
-    # Delete existing file if it exists to avoid corruption issues
-    if OUTPUT_TABLE.exists():
-        OUTPUT_TABLE.unlink()
-        logger.info(f"Deleted existing table file: {OUTPUT_TABLE}")
-    
-    # Get unique exons and save each to a separate sheet
-    with pd.ExcelWriter(OUTPUT_TABLE, engine='openpyxl') as writer:
-        exons = df[['gene_name', 'exon_idx']].drop_duplicates()
-        for i, (_, exon_info) in enumerate(exons.iterrows()):
-            if i >= N_EXONS:
-                break
-            
-            gene_name = exon_info['gene_name']
-            exon_idx = exon_info['exon_idx']
-            
-            # Filter data for this exon
-            exon_df = df[
-                (df['gene_name'] == gene_name) & 
-                (df['exon_idx'] == exon_idx)
-            ].copy()
-            
-            # Keep only columns needed for plotting
-            plot_columns = ['ptc_position', 'prediction', 'nmd_eff', 'data_type']
-            exon_df = exon_df[plot_columns]
-            
-            # Create sheet name: Exon_1_GENE, Exon_2_GENE, etc.
-            sheet_name = f'Exon_{i+1:02d}_{gene_name}'[:31]  # Excel sheet name limit
-            exon_df.to_excel(writer, sheet_name=sheet_name, index=False)
-            logger.info(f"  Saved {len(exon_df)} rows for {sheet_name}")
-    
-    logger.info(f"Saved data to {OUTPUT_TABLE}")
+    df.to_excel(source_path, sheet_name="top_long_exons", index=False)
+    logger.info(f"Saved source data to {source_path}")
     
     return df
 
 
-def plot_from_table(df):
+def plot_from_table(df, figure_png, figure_pdf):
     """
     Create 5x5 grid plot from the processed data table.
     """
@@ -376,36 +344,33 @@ def plot_from_table(df):
     ]
     axes[0].legend(handles=legend_elements, loc='upper right', fontsize=7)
     
-    plt.title(PLOT_TITLE, fontsize=18, y=0.92)
-    plt.tight_layout()
+    fig.suptitle(PLOT_TITLE, fontsize=18, fontweight='bold', y=0.995)
+    fig.tight_layout(rect=(0, 0, 1, 0.982))
     
-    # Save figures
-    OUTPUT_FIG_PNG.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUTPUT_FIG_PNG, dpi=300, bbox_inches='tight')
-    fig.savefig(OUTPUT_FIG_PDF, bbox_inches='tight')
-    logger.info(f"Saved figures to {OUTPUT_FIG_PNG} and {OUTPUT_FIG_PDF}")
+    fig.savefig(figure_png, dpi=300, bbox_inches='tight')
+    fig.savefig(figure_pdf, bbox_inches='tight')
+    logger.info(f"Saved figures to {figure_png} and {figure_pdf}")
     
     plt.close()
 
 
-def main():
-    """Main execution function."""
-    if OUTPUT_TABLE.exists():
-        try:
-            logger.info(f"Loading existing data from {OUTPUT_TABLE}")
-            # Read all sheets and combine
-            all_sheets = pd.read_excel(OUTPUT_TABLE, sheet_name=None, engine='openpyxl')
-            df = pd.concat(all_sheets.values(), ignore_index=True)
-        except Exception as e:
-            logger.warning(f"Failed to load existing table ({e}), regenerating...")
-            OUTPUT_TABLE.unlink()
-            df = process_data()
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate FigS11 through the manuscript figure API or standalone."""
+    paths = get_paths(
+        SCRIPT_NAME,
+        figure_label=figure_label,
+        figure_number=figure_number,
+        source_data_ext=".xlsx",
+    )
+    if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
+        logger.info(f"Loading cached source data from {paths.source_data}")
+        df = pd.read_excel(paths.source_data, sheet_name="top_long_exons")
     else:
-        logger.info("Processing data...")
-        df = process_data()
+        logger.info("Processing data and generating model predictions...")
+        df = process_data(paths.source_data)
     
     logger.info("Generating plots...")
-    plot_from_table(df)
+    plot_from_table(df, paths.figure_png, paths.figure_pdf)
     logger.info("Done!")
 
 

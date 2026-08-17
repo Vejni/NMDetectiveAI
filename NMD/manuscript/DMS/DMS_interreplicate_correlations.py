@@ -121,9 +121,9 @@ def load_dataset(dataset_name: str) -> pd.DataFrame:
             )
             df = filter_high_error_genes(df)
     
-    # Drop rows with missing fitness values
-    df_clean = df.dropna(subset=config['fitness_cols'])
-    logger.info(f"  After dropping NAs: {len(df_clean)} rows")
+    # Preserve rows available for any replicate pair; pairwise masks handle NAs.
+    df_clean = df.loc[df[config['fitness_cols']].notna().any(axis=1)].copy()
+    logger.info(f"  With at least one replicate score: {len(df_clean)} rows")
     
     return df_clean
 
@@ -132,7 +132,7 @@ def calculate_pairwise_correlations(
     df: pd.DataFrame,
     fitness_cols: list,
     count_cols: list | None = None,
-    min_count: int = 0,
+    min_count: int | None = None,
 ) -> list:
     """
     Calculate all pairwise Spearman correlations between replicates.
@@ -153,7 +153,7 @@ def calculate_pairwise_correlations(
             
             # Get data for both replicates (drop any remaining NAs)
             mask = df[col1].notna() & df[col2].notna()
-            if count_cols is not None:
+            if count_cols is not None and min_count is not None:
                 count1, count2 = count_cols[i], count_cols[j]
                 mask &= (df[count1] > min_count) & (df[count2] > min_count)
             x = df.loc[mask, col1].values

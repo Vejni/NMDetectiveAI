@@ -126,8 +126,8 @@ def main(
 
     # Plot
     fig = plot_pca(pca_df)
-    fig.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
+    fig.savefig(paths.figure_png, dpi=300)
+    fig.savefig(paths.figure_pdf)
     logger.info(f"Figure saved to {paths.figure_png}")
     plt.close(fig)
 

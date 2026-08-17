@@ -18,12 +18,12 @@ from tqdm import tqdm
 
 from NMD.config import (
     TABLES_DIR,
-    FIGURES_DIR,
     GENCODE_VERSION,
     COLOURS,
     PROJ_ROOT,
     CONTRASTING_3_COLOURS
 )
+from NMD.manuscript.output import get_paths
 
 # ============================================================================
 # CONFIGURATION
@@ -31,10 +31,8 @@ from NMD.config import (
 
 # Input/output paths
 GW_PREDICTIONS_DIR = TABLES_DIR / "GW"
-OUTPUT_TABLE = TABLES_DIR / "penultimate_exon_genome_wide.xlsx"
 SUPPL_TABLE = PROJ_ROOT / "manuscript" / "supplementary" / "tables" / "penultimate_exon_fits.csv"
-OUTPUT_FIGURE = FIGURES_DIR / "manuscript" / "supplementary" / "penultimate_exon_4pl_distributions.png"
-OUTPUT_FIGURE_PDF = FIGURES_DIR / "manuscript" / "supplementary" / "penultimate_exon_4pl_distributions.pdf"
+SCRIPT_NAME = "penultimate_exon_genome_wide"
 
 # Example genes to plot
 EXAMPLE_GENES = ["BRCA2", "TP53"]  # Genes to show as examples\n\n# Colors\nMODEL_AI_COLOR = CONTRASTING_3_COLOURS[2]  # '#022778' - dark blue
@@ -503,71 +501,51 @@ def plot_parameter_distributions(df, df_full=None):
     return fig, panel_data
 
 
-def main():
-    """Main function to process data and generate plots."""
-    
-    # Create output directories
-    SUPPL_TABLE.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_FIGURE.parent.mkdir(parents=True, exist_ok=True)
-    
-    # Check if parameter table already exists
-    if False: #OUTPUT_TABLE.exists():
-        logger.info(f"Parameter table already exists: {OUTPUT_TABLE}")
-        # Load parameter data from Excel (just need the parameter columns for plotting)
-        df_plot = pd.read_excel(OUTPUT_TABLE, sheet_name='Param_a')  # Read any sheet to get count
-        df_plot = pd.DataFrame()  # Will reconstruct from parameter sheets
-        
-        # Load each parameter's histogram data (we'll use this to reconstruct distributions)
-        # Actually, for plotting we need the raw parameter values, not histograms
-        # So we should keep the parameter values separate
-        logger.warning("Excel file exists but contains histogram data. Need to reload full data for plotting.")
-        
-        # Try to load full results for statistics and re-plotting
-        if SUPPL_TABLE.exists():
-            logger.info("Loading full results for statistics and plotting...")
-            df_full = pd.read_csv(SUPPL_TABLE)
-            df_plot = df_full[['a', 'd', 'c_absolute', 'b']].copy()
-        else:
-            logger.error("Full results table not found, cannot regenerate plot")
-            return
-    else:
-        logger.info("Parameter table not found. Processing genome-wide predictions...")
-        df_full = process_genome_wide_predictions()
-        
-        if len(df_full) == 0:
-            logger.error("No data to save!")
-            return
-        
-        # Will save OUTPUT_TABLE after plotting (need panel data)
-        df_plot = df_full[['a', 'd', 'c_absolute', 'b']].copy()
-        
-        # Save full results for supplementary table
-        df_full.to_csv(SUPPL_TABLE, index=False)
-        logger.info(f"Full results saved to: {SUPPL_TABLE}")
-    
-    # Use df_plot for plotting, df_full for statistics
-    df = df_plot
-    
-    # Generate plots
-    logger.info("Generating parameter distribution plots...")
-    fig, panel_data = plot_parameter_distributions(df, df_full)
-    
-    # Save figures
-    fig.savefig(OUTPUT_FIGURE, dpi=DPI, bbox_inches='tight')
-    logger.info(f"PNG figure saved to: {OUTPUT_FIGURE}")
-    
-    fig.savefig(OUTPUT_FIGURE_PDF, bbox_inches='tight')
-    logger.info(f"PDF figure saved to: {OUTPUT_FIGURE_PDF}")
-    
-    plt.close()
-    
-    # Save panel data as Excel with multiple sheets
-    logger.info("Saving panel data as Excel...")
-    with pd.ExcelWriter(OUTPUT_TABLE, engine='openpyxl') as writer:
+def save_source_data(df_full, panel_data, source_path):
+    """Save the FigS7 fitted parameters and data used in each plotted panel."""
+    with pd.ExcelWriter(source_path, engine="openpyxl") as writer:
+        df_full.to_excel(writer, sheet_name="fit_parameters", index=False)
         for sheet_name, data in panel_data.items():
             data.to_excel(writer, sheet_name=sheet_name, index=False)
-    logger.info(f"Panel data saved to: {OUTPUT_TABLE}")
-    logger.info(f"Saved {len(panel_data)} panels: {list(panel_data.keys())}")
+
+
+def load_source_data(source_path):
+    """Load cached FigS7 fitted penultimate-exon parameters."""
+    return pd.read_excel(source_path, sheet_name="fit_parameters")
+
+
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate FigS7 through the manuscript figure API."""
+    paths = get_paths(
+        SCRIPT_NAME,
+        figure_label=figure_label,
+        figure_number=figure_number,
+        source_data_ext=".xlsx",
+    )
+    if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
+        logger.info(f"Loading cached source data from {paths.source_data}")
+        df_full = load_source_data(paths.source_data)
+    elif SUPPL_TABLE.exists() and not regenerate:
+        logger.info(f"Loading shared fit table from {SUPPL_TABLE}")
+        df_full = pd.read_csv(SUPPL_TABLE)
+    else:
+        logger.info("Processing genome-wide penultimate-exon predictions...")
+        df_full = process_genome_wide_predictions()
+        if df_full.empty:
+            raise RuntimeError("No penultimate-exon profiles could be fitted")
+        SUPPL_TABLE.parent.mkdir(parents=True, exist_ok=True)
+        df_full.to_csv(SUPPL_TABLE, index=False)
+        logger.info(f"Full fit table saved to {SUPPL_TABLE}")
+
+    df_plot = df_full[["a", "d", "c_absolute", "b"]].copy()
+    figure, panel_data = plot_parameter_distributions(df_plot, df_full)
+    figure.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
+    figure.savefig(paths.figure_pdf, bbox_inches="tight")
+    plt.close(figure)
+
+    if not paths.is_manuscript_mode or regenerate or not paths.source_data.exists():
+        save_source_data(df_full, panel_data, paths.source_data)
+        logger.info(f"Source data saved to {paths.source_data}")
     
     # Print summary statistics
     logger.info("\n" + "="*60)
@@ -576,7 +554,7 @@ def main():
     logger.info(f"Total transcripts fitted: {len(df_full)}")
     logger.info(f"\nParameter statistics:")
     for param in ['a', 'd', 'c_absolute', 'b']:
-        data = df[param].dropna()
+        data = df_full[param].dropna()
         logger.info(f"\n{param}:")
         logger.info(f"  Mean ± SD: {data.mean():.3f} ± {data.std():.3f}")
         logger.info(f"  Median: {data.median():.3f}")
@@ -597,7 +575,7 @@ def main():
         logger.info(f"  R² ≥ 0.7: {len(good_fits)} ({100*len(good_fits)/len(df_full):.1f}%)")
         logger.info(f"  R² ≥ 0.9: {len(excellent_fits)} ({100*len(excellent_fits)/len(df_full):.1f}%)")
     
-    logger.info("\nDone!")
+    logger.success(f"FigS7 saved to {paths.figure_png}")
 
 
 if __name__ == "__main__":

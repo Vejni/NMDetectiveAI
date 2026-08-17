@@ -20,8 +20,8 @@ from sklearn.metrics import silhouette_score
 from NMD.config import TABLES_DIR
 
 # Input / output
-SIGMOID_PARAMS_FILE = TABLES_DIR / "SP" / "sigmoid_params_predictions.csv"
-CLUSTER_TABLE = TABLES_DIR / "SP" / "cluster_assignments_predictions.csv"
+SIGMOID_PARAMS_FILE = TABLES_DIR / "SP" / "sigmoid_params_observations.csv"
+CLUSTER_TABLE = TABLES_DIR / "SP" / "cluster_assignments.csv"
 DROP_GENES = ["FAT1"]  # List of genes to drop from clustering (e.g. outliers)
 
 # Clustering configuration

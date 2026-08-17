@@ -343,9 +343,9 @@ def main():
     sns.set_theme(style="whitegrid", context="talk")
     figure, axes = plt.subplots(3, 2, figsize=(15, 15), sharex=True)
     panels = [
-        ("correlation", "Pearson r", "Pearson r"),
-        ("r_squared", r"$R^2$", r"$R^2$"),
-        ("mse", "Mean squared error", "MSE"),
+        ("correlation", "Pearson r (higher is better)", "Pearson r"),
+        ("r_squared", r"$R^2$ (higher is better)", r"$R^2$"),
+        ("mse", "Mean squared error (lower is better)", "MSE"),
         (
             "spearman_vs_reference_model",
             "Agreement with NMDetective-AI-original",
@@ -365,7 +365,7 @@ def main():
         axes[2, 0],
         pe_metrics,
         "pe_dms_curve_spearman",
-        "Penultimate-exon DMS curve-shape agreement",
+        "Penultimate-exon DMS curve-shape agreement\n(higher is better)",
         r"Mean binned Spearman $\rho$",
     )
     _plot_lower_asymptotes(axes[2, 1], pe_metrics, tcga_last_exon_mean)
@@ -379,7 +379,7 @@ def main():
             [RUN_LABELS[run] for run in RUN_ORDER],
             rotation=90,
             ha="center",
-            fontsize=9,
+            fontsize=12,
         )
         axis.set_xlabel("")
     figure.tight_layout()

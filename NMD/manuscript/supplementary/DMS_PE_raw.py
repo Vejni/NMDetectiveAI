@@ -74,15 +74,19 @@ def plot_from_table(data):
         axis.spines["right"].set_visible(False)
 
     axes[0].set_ylabel("RNA levels", fontsize=12)
-    axes[0].legend(
+    handles, labels = axes[0].get_legend_handles_labels()
+    figure.legend(
+        handles,
+        labels,
         title="Stop type",
-        loc="upper right",
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.08),
         ncol=3,
         frameon=False,
         handlelength=1,
         columnspacing=0.7,
     )
-    figure.tight_layout(w_pad=2)
+    figure.tight_layout(rect=(0, 0, 1, 0.92), w_pad=2)
     return figure
 
 

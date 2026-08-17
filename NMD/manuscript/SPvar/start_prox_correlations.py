@@ -95,8 +95,8 @@ def main(
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_correlation_heatmap(df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
+    fig.savefig(paths.figure_png, dpi=DPI)
+    fig.savefig(paths.figure_pdf)
     logger.info(f"Saved figure to {paths.figure_png}")
     plt.close(fig)
 

@@ -58,7 +58,7 @@ ANNOTATION_FILE = RAW_DATA_DIR / "annotations" / "ensembl_v88_gene_transcript_ge
 
 # Plot parameters
 MAX_PTC_POSITION = 250  # Maximum position in CDS to plot (nucleotides)
-FIGURE_SIZE = (16, 8)  # Overall figure size (width, height)
+FIGURE_SIZE = (12, 8)  # Match Fig6b width
 DPI = 300
 LOESS_FRAC = 0.3  # LOESS smoothing fraction
 
