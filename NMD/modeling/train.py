@@ -213,6 +213,9 @@ def train_ptc_cv(
     pretrained_model_path: Optional[Path] = None,
     max_eval_steps: int = 500,
     reference_model_path: Optional[Path] = MODELS_DIR / "NMDetectiveAI.pt",
+    freeze_encoder: bool = False,
+    random_init: bool = False,
+    run_name: Optional[str] = None,
 ):
     """
     Chromosome-based k-fold CV training for the Phase 1 ablation study (R1#1: replaces the
@@ -271,11 +274,18 @@ def train_ptc_cv(
         germline_dataset_name = germline_dataset_name or f"germline_TCGA_cv_{experiment_name}"
         gtex_dataset_name = gtex_dataset_name or f"GTEx_cv_{experiment_name}"
 
+    if freeze_encoder and random_init:
+        raise typer.BadParameter(
+            "--freeze-encoder and --random-init cannot be used together."
+        )
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     config = TrainerConfig()
     config.normalize = normalize
     config.max_steps = max_eval_steps * config.eval_every_steps
     config.pretrained_model_path = pretrained_model_path
+    config.freeze_encoder = freeze_encoder
+    config.random_init = random_init
 
     train_type = "PTC"
     holdout_label = "_".join(chrom.removeprefix("chr") for chrom in holdout_chrs)
@@ -374,8 +384,16 @@ def train_ptc_cv(
             collate_fn=collate_fn,
         )
 
-        run_name = f"PTC_{mode}_fold{fold}"
-        fold_trainer = _setup_wandb_and_trainer(config, run_name, train_type, mode)
+        default_run_name = f"PTC_{mode}_fold{fold}"
+        resolved_run_name = run_name or default_run_name
+        if run_name and len(splits) > 1:
+            resolved_run_name = f"{run_name}_fold{fold}"
+        fold_trainer = _setup_wandb_and_trainer(
+            config,
+            resolved_run_name,
+            train_type,
+            mode,
+        )
         fold_trainer.train_step_based(train_loader, test_loader)
 
         # ---- Evaluate on this fold's own held-out rows ----

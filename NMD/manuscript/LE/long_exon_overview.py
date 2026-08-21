@@ -13,6 +13,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy import stats
+from statsmodels.nonparametric.smoothers_lowess import lowess
 from loguru import logger
 import pickle
 import torch
@@ -52,7 +53,7 @@ SUBLIB_RANGES = {
     '125bps': (115, 135),
     '125-250bps': (115, 275),
     '250bps': (225, 275),
-    '500bps': (450, 550),
+    '500bps': (400, 600),
     '750bps': (650, 850),
     '1000bps': (850, 1150),
     '1500bps': (1250, 1750),
@@ -278,6 +279,10 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
     
     for i, exon_len in enumerate(SELECTED_EXON_LENGTHS):
         ax = fig.add_subplot(gs_scatter[0, i])
+        dms_pearson_r = np.nan
+        tcga_pearson_r = np.nan
+        ai_spearman_rho = np.nan
+        ai_shape_r2 = np.nan
         
         # Handle merged category for 125-250bps
         if exon_len == '125-250bps':
@@ -300,9 +305,34 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             
             if len(pred_data) > 0:
                 # Invert x-axis for predictions to match DMS/TCGA orientation
-                ax.scatter(pred_data['PTC_EJC_dist'] - (pred_data['PTC_EJC_dist'].max()+1), pred_data['NMDeff_Predicted'], 
+                pred_plot_positions = pred_data['PTC_EJC_dist'] - (pred_data['PTC_EJC_dist'].max() + 1)
+                ax.scatter(pred_plot_positions, pred_data['NMDeff_Predicted'],
                           alpha=0.4, s=15, color=PREDICTION_COLOR,
                           label=f'AI predictions (n={len(pred_data)})', zorder=2)
+
+                dms_at_position = (
+                    exon_data.assign(plot_position=-exon_data['PTC_EJC_dist'])
+                    .groupby('plot_position', as_index=False)['NMDeff']
+                    .median()
+                    .sort_values('plot_position')
+                )
+                prediction_curve = pd.DataFrame({
+                    'plot_position': pred_plot_positions,
+                    'prediction': pred_data['NMDeff_Predicted'],
+                }).sort_values('plot_position')
+                dms_positions = dms_at_position['plot_position'].to_numpy()
+                dms_values = dms_at_position['NMDeff'].to_numpy()
+                ai_at_dms_positions = np.interp(
+                    dms_positions,
+                    prediction_curve['plot_position'].to_numpy(),
+                    prediction_curve['prediction'].to_numpy(),
+                )
+                dms_loess = lowess(dms_values, dms_positions, frac=0.3, return_sorted=True)
+                dms_loess_at_positions = np.interp(
+                    dms_positions, dms_loess[:, 0], dms_loess[:, 1],
+                )
+                ai_spearman_rho = stats.spearmanr(ai_at_dms_positions, dms_values).statistic
+                ai_shape_r2 = stats.pearsonr(ai_at_dms_positions, dms_loess_at_positions).statistic ** 2
         
         # Add corresponding TCGA data if available
         if exon_len in SUBLIB_RANGES:
@@ -331,11 +361,7 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             ax.plot(x_range, p(x_range), color='darkgoldenrod', alpha=0.8, linewidth=2, 
                     label=f'DMS fit: {slope_per_100nt:.3f} per 100nt + {intercept:.3f}')
             
-            # Calculate R for DMS data
-            correlation = np.corrcoef(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'])[0, 1]
-            ax.text(0.05, 0.95, f'DMS Pearson R = {correlation:.3f}', transform=ax.transAxes, 
-                    bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8),
-                    verticalalignment='top', fontsize=14)
+            dms_pearson_r = np.corrcoef(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'])[0, 1]
         
         # Add linear fit for TCGA data if available
         if exon_len in SUBLIB_RANGES and len(ptc_sublib) > 1:
@@ -366,11 +392,23 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             ax.fill_between(x_range_ptc, y_pred_ptc - ci_ptc, y_pred_ptc + ci_ptc, 
                            color='darkgray', alpha=0.2, label='TCGA 95% CI')
             
-            # Calculate R for TCGA data
-            ptc_correlation = np.corrcoef(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col])[0, 1]
-            ax.text(0.05, 0.85, f'TCGA Pearson R = {ptc_correlation:.3f}', transform=ax.transAxes, 
-                    bbox=dict(boxstyle="round,pad=0.3", facecolor='darkgray', alpha=0.5),
-                    verticalalignment='top', fontsize=14)
+            tcga_pearson_r = np.corrcoef(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col])[0, 1]
+
+        metrics_text = (
+            f'DMS Pearson r = {dms_pearson_r:.3f}\n'
+            f'TCGA Pearson r = {tcga_pearson_r:.3f}\n'
+            f'AI raw-DMS ρ = {ai_spearman_rho:.3f}\n'
+            f'AI LOESS shape r² = {ai_shape_r2:.3f}'
+        )
+        ax.text(
+            0.05,
+            0.95,
+            metrics_text,
+            transform=ax.transAxes,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8),
+            verticalalignment='top',
+            fontsize=12,
+        )
         
         ax.set_xlabel('PTC-EJC distance (nt)', fontsize=16, fontweight='bold')
         if i == 0:  # Only add ylabel to the first plot

@@ -9,7 +9,6 @@ from NMD.config import (
     GENCODE_VERSION,
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
-    FIGURES_DIR,
 )
 from NMD.data.transcripts import (
     seq_to_oh,
@@ -18,88 +17,15 @@ from NMD.data.transcripts import (
     load_mane_select_transcript_ids,
     select_mane_or_longest_coding_transcript,
 )
-from NMD.utils import loess_smooth, prepare_for_interp
-from NMD.plots import (
-    plot_dms_sp_normalization_comparison,
-    plot_dms_le_normalization_comparison,
-    plot_dms_pe_normalization_comparison,
-)
 import os
 
 from genome_kit import Genome
-from scipy.interpolate import interp1d
 
 
 app = typer.Typer()
 
-def apply_nmd_scaling(df: pd.DataFrame, current_5prime_median: float, target_5prime: float = -0.5, anchor_3prime: float = 0.5):
-    """
-    Linearly scales NMDeff values using a 3' anchor point.
-    
-    Args:
-        df: The DataFrame containing 'NMDeff_shifted'.
-        current_5prime_median: The median of the first 5 medians (M5' in your code).
-        target_5prime: The desired global median for the 5' end.
-        anchor_3prime: The fixed point at the 3' end (0.5).
-    """
-    # Calculate the scaling factor k
-    # Formula: k = (Target_5 - Anchor) / (Current_5 - Anchor)
-    k = (target_5prime - anchor_3prime) / (current_5prime_median - anchor_3prime)
-    
-    print(f"Calculated scaling factor (k): {k:.4f}")
-    
-    # Apply transformation: k * (x - anchor) + anchor
-    df['NMDeff_Norm'] = k * (df['NMDeff_shifted'] - anchor_3prime) + anchor_3prime
-    
-    return df
-
-def scale_DMS_SP(dms):
-    result = {}
-    for gene in dms['gene'].unique():
-        gene_df = dms[dms['gene'] == gene].sort_values('PTCposition', ascending=False)
-        top15 = gene_df.head(15)["NMDeff"].values
-        first5 = top15[:5]
-        middle5 = top15[5:10]
-        last5 = top15[10:]
-        medians = [np.median(first5), np.median(middle5), np.median(last5)]
-        result[gene] = max(medians)
-    utr3_nmd = pd.DataFrame.from_dict(result, orient='index', columns=['max_median_nmdeff'])
-    utr3_nmd = utr3_nmd.reset_index().rename(columns={'index': 'gene'})
-    utr3_nmd["shift_amount"] = 0.5 - utr3_nmd["max_median_nmdeff"]
-
-    # Shift NMDeff for each gene by its shift_amount
-    shift_map = dict(zip(utr3_nmd['gene'], utr3_nmd['shift_amount']))
-    dms['NMDeff_shifted'] = dms.apply(
-        lambda row: row['NMDeff'] + shift_map.get(row['gene'], 0), axis=1
-    )
-
-    # Compute the median of the first 5 NMDeff_shifted values for each gene, ordered by PTCposition
-    first5_medians = (
-        dms.sort_values(['gene', 'PTCposition'])
-        .groupby('gene')
-        .head(5)
-        .groupby('gene')['NMDeff_shifted']
-        .median()
-    )
-
-    first5_medians.median()
-
-    #  Get the current global 5' median from your existing code
-    m5_prime = first5_medians.median()
-
-    #  Apply the final scaling
-    target_5prime = -0.5
-    anchor_3prime = 0.5
-    k = (target_5prime - anchor_3prime) / (m5_prime - anchor_3prime)
-    
-    print(f"Calculated scaling factor (k): {k:.4f}")
-    
-    # Apply transformation: k * (x - anchor) + anchor
-    dms['NMDeff_Norm'] = k * (dms['NMDeff_shifted'] - anchor_3prime) + anchor_3prime
-    return dms
-
 @app.command()
-def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:str = "NMDeff"):
+def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv"):
     # 0. Read Data
     dms = pd.read_csv(csv_path)
     df = pd.read_csv(
@@ -118,6 +44,7 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
 
     # 1. Filtering
     dms = pd.read_csv("/g/strcombio/fsupek_franklin/mveiner/Projects/NMD/data/raw/DMS/SP.csv")
+    print(f"Number of genes before filtering: {len(dms.gene.unique())}")
     if "quality_genes" in dms.columns:
         before_quality_filter = len(dms)
         dms = dms[dms["quality_genes"] == "good"].copy()
@@ -131,7 +58,7 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
     dms = dms[dms.wild_type == "no"]
 
     # 1. Filtering
-    dms = dms[dms.sigma <= 1]
+    #dms = dms[dms.sigma <= 1]
     dms = dms[dms["fitness"] >= -3]
     dms = dms[dms["fitness"] <= 3]
 
@@ -149,16 +76,14 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
     dms = dms.drop(columns="wt_fitness")
 
     # drop genes with fewer than 50 variants
-    gene_counts = dms["gene"].value_counts()
-    genes_to_keep = gene_counts[gene_counts > 49].index
-    dms = dms[dms.gene.isin(genes_to_keep)]
-    print(f"Kept {len(genes_to_keep)} genes with at least 50 variants.")
+    #gene_counts = dms["gene"].value_counts()
+    #genes_to_keep = gene_counts[gene_counts > 49].index
+    #dms = dms[dms.gene.isin(genes_to_keep)]
+    #print(f"Kept {len(genes_to_keep)} genes with at least 50 variants.")
 
-    # 2. Invert fitness to NMDeff
+    # 2. Center and invert fitness to obtain NMDeff.
+    dms["fitness"] = dms["fitness"] - dms["fitness"].mean()
     dms["NMDeff"] = dms["fitness"] * (-1)
-
-    # Normalize
-    dms = scale_DMS_SP(dms)
 
     # print how many genes are left
     logger.info(f"Number of genes left: {len(dms.gene.unique())}")
@@ -270,13 +195,7 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
     dms["transcript_id"] = transcript_ids
     dms["transcript_selection"] = transcript_selection
 
-    # 6. Plot comparison of distributions
-    plot_output_dir = FIGURES_DIR / "data" / "DMS"
-    os.makedirs(plot_output_dir, exist_ok=True)
-    plot_output_path = plot_output_dir / "DMS_SP_normalization_comparison.png"
-    plot_dms_sp_normalization_comparison(df, dms, plot_output_path, df_col)
-
-    # 7. Save the processed sequences as npy
+    # 6. Save the processed sequences as npy
     output_path = PROCESSED_DATA_DIR / "DMS_SP" / "processed_sequences"
     os.makedirs(output_path.parent, exist_ok=True)
     with open(f"{output_path}.pkl", "wb") as f:
@@ -289,7 +208,7 @@ def process_DMS_SP_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/SP.csv", df_col:
 
 
 @app.command()
-def process_DMS_LE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/LE.csv", df_col:str = "NMDeff"):
+def process_DMS_LE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/LE.csv"):
     # 0. Get Gene names
     dms = pd.read_csv(csv_path)
     dms["chr"] = "chr17"
@@ -357,21 +276,9 @@ def process_DMS_LE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/LE.csv", df_col:
 
         data.append(six_track)
 
-    # 5. Normalization to PTC dataset
-    #ase_mean, ase_std = df[df_col].mean(), df[df_col].std()
-    #dms["NMDeff_Norm"] = (dms["NMDeff"] - dms["NMDeff"].mean()) / dms[
-    #    "NMDeff"
-    #].std() * ase_std + ase_mean
-    dms["NMDeff_Norm"] = dms.NMDeff
     dms["gene"] = "BRCA1"
 
-    # 6. Plot comparison of distributions
-    plot_output_dir = FIGURES_DIR / "data" / "DMS"
-    os.makedirs(plot_output_dir, exist_ok=True)
-    plot_output_path = plot_output_dir / "DMS_LE_normalization_comparison.png"
-    plot_dms_le_normalization_comparison(df, dms, plot_output_path, df_col)
-
-    # 7. save the processed sequences as npy
+    # 5. Save the processed sequences as npy
     output_path = PROCESSED_DATA_DIR / "DMS_LE" / "processed_sequences"
     os.makedirs(output_path.parent, exist_ok=True)
     with open(f"{output_path}.pkl", "wb") as f:
@@ -383,7 +290,7 @@ def process_DMS_LE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/LE.csv", df_col:
 
 
 @app.command()
-def process_DMS_PE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/PE.csv", df_col:str = "NMDeff"):
+def process_DMS_PE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/PE.csv"):
     """
     Process the DMS Penultimate Exon dataset.
 
@@ -409,7 +316,7 @@ def process_DMS_PE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/PE.csv", df_col:
 
     # 1. Filtering
     dms = dms[dms.fitness_TGG >= -2]
-    dms = dms[dms.sigma <= 0.15]
+    #dms = dms[dms.sigma <= 0.15]
 
     # 2. Invert fitness to NMDeff
     dms["fitness_TGG"] = dms["fitness_TGG"] - dms["fitness_TGG"].mean()
@@ -467,55 +374,7 @@ def process_DMS_PE_dataset(csv_path: Path = RAW_DATA_DIR / "DMS/PE.csv", df_col:
         six_track = np.concatenate([ohe, cds_track[:, None], splice_track[:, None]], axis=1)
         data.append(six_track)
 
-    # 5. Range-based normalization to PTC dataset
-    logger.info("Applying range-based normalization using LOESS fits...")
-
-    # Fit LOESS to PTC data
-    ptc_ejc_x_smooth, ptc_ejc_y_smooth = loess_smooth(
-        df["PTC_EJC_dist"].values, df[df_col].values, frac=0.4
-    )
-
-    # Fit LOESS to all DMS data combined
-    dms["nt_position"] = dms["PTC_pos_rev"].astype(int) * 3
-    dms_nt_x_smooth, dms_nt_y_smooth = loess_smooth(
-        dms["nt_position"].values, dms["NMDeff"].values, frac=0.4
-    )
-
-    # Prepare data for interpolation (remove duplicates)
-    ptc_ejc_x_unique, ptc_ejc_y_unique = prepare_for_interp(ptc_ejc_x_smooth, ptc_ejc_y_smooth)
-    dms_nt_x_unique, dms_nt_y_unique = prepare_for_interp(dms_nt_x_smooth, dms_nt_y_smooth)
-
-    # Create interpolation functions from the LOESS fits
-    ptc_ejc_interp = interp1d(
-        ptc_ejc_x_unique, ptc_ejc_y_unique, kind="linear", fill_value="extrapolate"
-    )
-    dms_nt_interp = interp1d(
-        dms_nt_x_unique, dms_nt_y_unique, kind="linear", fill_value="extrapolate"
-    )
-
-    # Calculate range of LOESS curves at common positions
-    common_positions = np.linspace(-300, -1, 100)
-    ptc_ejc_loess_values = ptc_ejc_interp(common_positions)
-    dms_nt_loess_values = dms_nt_interp(common_positions)
-
-    # Calculate ranges and means
-    ptc_ejc_range = ptc_ejc_loess_values.max() - ptc_ejc_loess_values.min()
-    dms_nt_range = dms_nt_loess_values.max() - dms_nt_loess_values.min()
-    ptc_ejc_mean = ptc_ejc_loess_values.mean()
-
-    # Normalize DMS PE to match PTC range and mean
-    # First center, then scale, then shift to PTC mean
-    dms["NMDeff_Norm"] = (dms["NMDeff"] - dms["NMDeff"].mean()) * (
-        ptc_ejc_range / dms_nt_range
-    ) + ptc_ejc_mean
-
-    # 6. Plot DMS PE normalization comparison
-    plot_output_dir = FIGURES_DIR / "data" / "DMS"
-    os.makedirs(plot_output_dir, exist_ok=True)
-    plot_output_path = plot_output_dir / "DMS_PE_normalization_comparison.png"
-    plot_dms_pe_normalization_comparison(df, dms, plot_output_path, df_col)
-
-    # 7. Save the processed sequences as npy
+    # 5. Save the processed sequences as npy
     output_path = PROCESSED_DATA_DIR / "DMS_PE" / "processed_sequences"
     os.makedirs(output_path.parent, exist_ok=True)
     with open(f"{output_path}.pkl", "wb") as f:
@@ -651,11 +510,9 @@ def generate_DMS_LE_all_positions(output_path: Path = PROCESSED_DATA_DIR / "DMS_
                 if len(matching_obs) > 0:
                     obs_row = matching_obs.iloc[0]
                     nmdeff = obs_row['NMDeff']
-                    nmdeff_norm = obs_row.get('NMDeff_Norm', nmdeff)
                     has_observation = True
                 else:
                     nmdeff = np.nan
-                    nmdeff_norm = np.nan
                     has_observation = False
                 
                 all_metadata.append({
@@ -666,7 +523,6 @@ def generate_DMS_LE_all_positions(output_path: Path = PROCESSED_DATA_DIR / "DMS_
                     'stop_type': stop_type,
                     'PTC_EJC_dist': ptc_ejc_dist,
                     'NMDeff': nmdeff,
-                    'NMDeff_Norm': nmdeff_norm,
                     'has_observation': has_observation,
                     'chr': 'chr17',
                     'gene': 'BRCA1'
@@ -703,114 +559,10 @@ def generate_DMS_LE_all_positions(output_path: Path = PROCESSED_DATA_DIR / "DMS_
 
 
 @app.command()
-def combine_DMS_datasets():
-    """
-    Combine and shuffle the outputs from process_DMS_dataset,
-    process_DMS_LE_dataset, and process_DMS_PE_dataset.
-
-    Reads the processed sequences and fitness data from each dataset,
-    combines them, shuffles the combined data, and writes out the result.
-    """
-    logger.info("Loading DMS datasets...")
-
-    # Load sequence data
-    datasets = []
-    fitness_data = []
-
-    # Load DMS dataset (SPrule)
-    try:
-        with open(PROCESSED_DATA_DIR / "DMS_SP" / "processed_sequences.pkl", "rb") as f:
-            dms_seqs = pickle.load(f)
-        dms_fitness = pd.read_csv(PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv")[
-            ["NMDeff", "NMDeff_Norm", "gene", "chr"]
-        ]
-
-        datasets.extend(dms_seqs)
-        fitness_data.append(dms_fitness)
-        logger.info(
-            f"Loaded DMS dataset: {len(dms_seqs)} sequences {len(dms_fitness)} fitness entries"
-        )
-    except FileNotFoundError:
-        logger.warning("DMS dataset not found, skipping...")
-
-    # Load DMS_LE dataset (LErule)
-    try:
-        with open(PROCESSED_DATA_DIR / "DMS_LE" / "processed_sequences.pkl", "rb") as f:
-            dms_le_seqs = pickle.load(f)
-        dms_le_fitness = pd.read_csv(PROCESSED_DATA_DIR / "DMS_LE" / "fitness.csv")[
-            ["NMDeff", "NMDeff_Norm", "gene", "chr"]
-        ]
-
-        datasets.extend(dms_le_seqs)
-        fitness_data.append(dms_le_fitness)
-        logger.info(
-            f"Loaded DMS_LE dataset: {len(dms_le_seqs)} sequences {len(dms_le_fitness)} fitness entries"
-        )
-    except FileNotFoundError:
-        logger.warning("DMS_LE dataset not found, skipping...")
-
-    # Load DMS_PE dataset (50ntsrule)
-    try:
-        with open(PROCESSED_DATA_DIR / "DMS_PE" / "processed_sequences.pkl", "rb") as f:
-            dms_pe_seqs = pickle.load(f)
-        dms_pe_fitness = pd.read_csv(PROCESSED_DATA_DIR / "DMS_PE" / "fitness.csv")[
-            ["NMDeff", "NMDeff_Norm", "gene", "chr"]
-        ]
-
-        datasets.extend(dms_pe_seqs)
-        fitness_data.append(dms_pe_fitness)
-        logger.info(
-            f"Loaded DMS_PE dataset: {len(dms_pe_seqs)} sequences {len(dms_pe_fitness)} fitness entries"
-        )
-    except FileNotFoundError:
-        logger.warning("DMS_PE dataset not found, skipping...")
-
-    if not datasets:
-        logger.error("No datasets found to combine!")
-        return
-
-    # Combine fitness data
-    combined_fitness = pd.concat(fitness_data, ignore_index=True)
-    logger.info(f"Combined fitness data shape: {combined_fitness.shape}")
-    logger.info(f"Combined fitness data columns: {list(combined_fitness.columns)}")
-
-    # Create indices for shuffling
-    total_samples = len(datasets)
-    indices = np.random.permutation(total_samples)
-
-    # Shuffle sequences
-    shuffled_sequences = [datasets[i] for i in indices]
-
-    # Shuffle fitness data
-    shuffled_fitness = combined_fitness.iloc[indices].reset_index(drop=True)
-
-    logger.info(f"Shuffled {total_samples} total samples")
-
-    # Create output directory
-    output_dir = PROCESSED_DATA_DIR / "DMS_combined"
-    os.makedirs(output_dir, exist_ok=True)
-
-    # Save combined and shuffled sequences
-    output_seqs_path = output_dir / "processed_sequences.pkl"
-    with open(output_seqs_path, "wb") as f:
-        pickle.dump(shuffled_sequences, f)
-
-    # Save combined and shuffled fitness data
-    output_fitness_path = output_dir / "fitness.csv"
-    shuffled_fitness.to_csv(output_fitness_path, index=False)
-
-    logger.success(f"Combined and shuffled datasets saved:")
-    logger.success(f"  Sequences: {output_seqs_path}")
-    logger.success(f"  Fitness data: {output_fitness_path}")
-    logger.success(f"  Total samples: {total_samples}")
-
-
-@app.command()
 def all():
-    process_DMS_SP_dataset(csv_path=RAW_DATA_DIR / "DMS/SP.csv", df_col="NMDeff_Norm")
-    process_DMS_LE_dataset(csv_path=RAW_DATA_DIR / "DMS/LE.csv", df_col="NMDeff_Norm")
-    process_DMS_PE_dataset(csv_path=RAW_DATA_DIR / "DMS/PE.csv", df_col="NMDeff_Norm")
-    combine_DMS_datasets()
+    process_DMS_SP_dataset(csv_path=RAW_DATA_DIR / "DMS/SP.csv")
+    process_DMS_LE_dataset(csv_path=RAW_DATA_DIR / "DMS/LE.csv")
+    process_DMS_PE_dataset(csv_path=RAW_DATA_DIR / "DMS/PE.csv")
 
 
 if __name__ == "__main__":

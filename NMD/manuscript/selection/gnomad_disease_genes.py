@@ -53,6 +53,11 @@ from matplotlib.patches import Patch
 from loguru import logger
 from scipy import stats as scipy_stats
 
+from NMD.analysis.gnomad_classification import (
+    apply_gmm_classification,
+    filter_transcript_eligibility,
+    load_classified_rare_ptcs,
+)
 from NMD.config import PROCESSED_DATA_DIR, RAW_DATA_DIR, MANUSCRIPT_TABLES_DIR
 from NMD.manuscript.output import get_paths
 
@@ -63,8 +68,6 @@ SCRIPT_NAME = "gnomad_top_genes"
 # ---------------------------------------------------------------------------
 
 USE_AI_PREDICTIONS = True
-AI_THRESHOLD_TRIGGERING = 0.43
-AI_THRESHOLD_EVADING = -0.17
 
 TOP_N = 10 
 MAF_THRESHOLD = 1.0  # Genes with any variant AF >= this value are dropped entirely
@@ -110,32 +113,39 @@ SUPP_TABLE = MANUSCRIPT_TABLES_DIR / f"{SCRIPT_NAME}.csv"
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _classify_nmd(df: pd.DataFrame, use_ai: bool,
-                  ai_thr_trig: float, ai_thr_evad: float) -> pd.DataFrame:
+def _classify_nmd(df: pd.DataFrame, use_ai: bool) -> tuple[pd.DataFrame, tuple]:
     """Add 'is_nmd_triggering' bool column; drop intermediate AI-score variants.
 
     Args:
         df: PTC DataFrame.
         use_ai: Use AI predictions if True, rule-based otherwise.
-        ai_thr_trig: AI score >= this → NMD-triggering.
-        ai_thr_evad: AI score <= this → NMD-evading.
 
     Returns:
-        Annotated (and filtered) copy of df.
+        Annotated variants and final AI thresholds.
     """
     df = df.copy()
     if use_ai:
-        df['is_nmd_triggering'] = df['NMDetectiveAI_prediction'].apply(
-            lambda x: True if x >= ai_thr_trig else (False if x <= ai_thr_evad else None)
-        )
-        n_drop = df['is_nmd_triggering'].isna().sum()
+        df = df[df['NMDetectiveAI_status'].eq('processed')].copy()
+        df, eligibility = filter_transcript_eligibility(df)
+        _, classification, _ = load_classified_rare_ptcs()
+        df = apply_gmm_classification(df, classification)
+        n_drop = df['ai_category'].eq('Intermediate').sum()
         if n_drop:
             logger.info(f"  Dropping {n_drop} variants with intermediate AI scores")
-            df = df.dropna(subset=['is_nmd_triggering']).copy()
-        df['is_nmd_triggering'] = df['is_nmd_triggering'].astype(bool)
+            df = df[~df['ai_category'].eq('Intermediate')].copy()
+        df['is_nmd_triggering'] = df['ai_category'].eq('Triggering')
+        logger.info(
+            "  Transcript eligibility: "
+            + ", ".join(
+                f"{row.transcript_geometry_status}={row.variants}"
+                for row in eligibility.itertuples()
+            )
+        )
+        thresholds = classification.thresholds
     else:
         df['is_nmd_triggering'] = df['predicted_nmd_status'] == 'NMD_triggering'
-    return df
+        thresholds = (np.nan, np.nan)
+    return df, thresholds
 
 
 def _bh_fdr(p_values: np.ndarray) -> np.ndarray:
@@ -706,7 +716,7 @@ def main(figure_label=None, figure_number=None, regenerate=True):
         synonymous_df = load_synonymous_counts()
 
         # Classify NMD status
-        ptc_df = _classify_nmd(ptc_df, USE_AI_PREDICTIONS, AI_THRESHOLD_TRIGGERING, AI_THRESHOLD_EVADING)
+        ptc_df, ai_thresholds = _classify_nmd(ptc_df, USE_AI_PREDICTIONS)
 
         # Keep disease genes only
         before = ptc_df['gene_symbol'].nunique()
@@ -741,6 +751,8 @@ def main(figure_label=None, figure_number=None, regenerate=True):
 
         # Combine
         stats = combine_tests(t1, t2)
+        stats['evading_threshold'] = ai_thresholds[0]
+        stats['triggering_threshold'] = ai_thresholds[1]
 
         stats.to_csv(SUPP_TABLE, index=False)
         logger.info(f"Saved supplementary table (all genes tested) to {SUPP_TABLE}")

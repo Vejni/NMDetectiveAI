@@ -1,5 +1,5 @@
 """
-Clustered heatmap of sigmoid parameters (Fig 6f).
+Clustered heatmap of sigmoid parameters (Fig 6g).
 
 Reads pre-computed sigmoid parameters and cluster assignments (produced by the
 analysis scripts ``dms_sigmoid_fitting`` and ``start_prox_clustering``) and
@@ -89,7 +89,7 @@ def plot_clustered_heatmap(params_df: pd.DataFrame):
     g.ax_heatmap.set_yticklabels(
         [lbl.get_text() for lbl in current_labels], va="center", rotation=20, fontsize=16,
     )
-    title = f"Start-proximal sigmoid parameters (n={len(params_df)})"
+    title = f"Clusters of start-proximal NMD evasion profiles (n={len(params_df)})"
     g.ax_heatmap.set_title(title, fontsize=18, pad=20, weight="bold", y=1.15)
 
     for lbl in g.ax_heatmap.get_xticklabels():

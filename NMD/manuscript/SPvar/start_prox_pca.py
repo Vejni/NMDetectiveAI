@@ -9,6 +9,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 from loguru import logger
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 from NMD.config import TABLES_DIR
 from NMD.manuscript.output import get_paths
@@ -16,7 +18,7 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "start_prox_pca"
 
 # Genes to highlight
-HIGHLIGHT_GENES = ["CDKL5", "MTOR"]
+HIGHLIGHT_GENES = ["TP53", "MTOR"]
 GENE_COLORS = ["#e41a1c", "#377eb8"]
 
 
@@ -32,7 +34,20 @@ def _load_pca_data() -> pd.DataFrame:
     return pca_df
 
 
-def plot_pca(pca_df: pd.DataFrame):
+def _load_explained_variance() -> tuple[float, float]:
+    """Compute PC1 and PC2 variance ratios from the LOESS matrix."""
+    matrix_file = TABLES_DIR / "SP" / "loess_interpolated_matrix.csv"
+    if not matrix_file.exists():
+        raise FileNotFoundError(
+            f"LOESS matrix not found at {matrix_file}. Run dms_pca_analysis.main() first."
+        )
+    matrix = pd.read_csv(matrix_file, index_col=0)
+    scaled_matrix = StandardScaler().fit_transform(matrix)
+    variance_ratio = PCA(n_components=2).fit(scaled_matrix).explained_variance_ratio_
+    return tuple(variance_ratio)
+
+
+def plot_pca(pca_df: pd.DataFrame, explained_variance: tuple[float, float]):
     """Plot PC1 vs PC2 with highlighted and extreme genes."""
     sns.set_style("whitegrid")
     fig, ax = plt.subplots(figsize=(12, 4))
@@ -87,8 +102,21 @@ def plot_pca(pca_df: pd.DataFrame):
                 fontsize=12, fontweight="bold",
             )
 
-    ax.set_xlabel("PC1", fontsize=14, fontweight="bold")
-    ax.set_ylabel("PC2", fontsize=14, fontweight="bold")
+    ax.set_xlabel(
+        f"PC1 ({explained_variance[0] * 100:.1f}% variance explained)",
+        fontsize=14,
+        fontweight="bold",
+    )
+    ax.set_ylabel(
+        f"PC2 ({explained_variance[1] * 100:.1f}% variance explained)",
+        fontsize=14,
+        fontweight="bold",
+    )
+    ax.set_title(
+        "PCA of 5' NMD evasion patterns from DMS experiment data",
+        fontsize=20,
+        fontweight="bold",
+    )
     ax.legend(["Other genes"], fontsize=11, frameon=True, loc="best")
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
@@ -125,7 +153,8 @@ def main(
         logger.info(f"Saved source data to {paths.source_data}")
 
     # Plot
-    fig = plot_pca(pca_df)
+    explained_variance = _load_explained_variance()
+    fig = plot_pca(pca_df, explained_variance)
     fig.savefig(paths.figure_png, dpi=300)
     fig.savefig(paths.figure_pdf)
     logger.info(f"Figure saved to {paths.figure_png}")

@@ -64,6 +64,11 @@ def plot_correlation_heatmap(df: pd.DataFrame):
         ax=ax, annot_kws={"size": 16},
     )
     ax.set_ylabel("Principal Components", fontsize=14, weight="bold")
+    ax.set_title(
+        "Correlation of principal components and NMD features",
+        fontsize=20,
+        fontweight="bold",
+    )
     ax.tick_params(labelsize=16)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
     plt.setp(ax.get_yticklabels(), rotation=0)

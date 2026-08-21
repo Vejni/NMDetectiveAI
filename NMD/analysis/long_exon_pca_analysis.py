@@ -155,6 +155,7 @@ def run_pca_analysis():
             'cds_exon_length_nt',
             'cds_length_from_5_prime_kb',
             'cds_length_from_3_prime_kb',
+            'cds_plus_utr3_length_from_3_prime_kb',
             'linear_r2',
             'linear_mse',
         ]

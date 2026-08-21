@@ -373,8 +373,8 @@ def plot_from_table(df, paths):
     fig = plot_nmd_analysis(df, VALUE_COL)
     
     # Save figure
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
+    fig.savefig(paths.figure_png, dpi=DPI)
+    fig.savefig(paths.figure_pdf)
     logger.info(f"Saved figure to {paths.figure_png}")
     logger.info(f"Saved PDF to {paths.figure_pdf}")
     

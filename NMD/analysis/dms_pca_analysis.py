@@ -25,20 +25,20 @@ RANDOM_SEED = 42  # For reproducibility
 
 def fit_loess_interpolate(gene_df: pd.DataFrame, positions: np.ndarray) -> np.ndarray:
     """
-    Fit LOESS model to gene data and interpolate NMDeff_Norm values at all positions.
+    Fit LOESS model to gene data and interpolate NMDeff values at all positions.
     
     Args:
-        gene_df: DataFrame with PTCposition and NMDeff_Norm columns for a single gene
+        gene_df: DataFrame with PTCposition and NMDeff columns for a single gene
         positions: Array of positions to interpolate at (1-83)
     
     Returns:
-        Array of interpolated NMDeff_Norm values
+        Array of interpolated NMDeff values
     """
     # Sort by position
     gene_df = gene_df.sort_values('PTCposition')
     
     x = gene_df['PTCposition'].values
-    y = gene_df['NMDeff_Norm'].values
+    y = gene_df['NMDeff'].values
     
     # Check if we have enough points
     if len(x) < 3:
@@ -64,10 +64,10 @@ def fit_loess_interpolate(gene_df: pd.DataFrame, positions: np.ndarray) -> np.nd
 
 def create_interpolated_matrix(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Create matrix of interpolated NMDeff_Norm values for all genes.
+    Create matrix of interpolated NMDeff values for all genes.
     
     Args:
-        df: DMS SP fitness DataFrame with 'gene', 'PTCposition', 'NMDeff_Norm' columns
+        df: DMS SP fitness DataFrame with 'gene', 'PTCposition', 'NMDeff' columns
     
     Returns:
         DataFrame with genes as rows and PTCpositions as columns
@@ -79,7 +79,7 @@ def create_interpolated_matrix(df: pd.DataFrame) -> pd.DataFrame:
     matrix = np.zeros((len(genes), len(PTC_POSITIONS)))
     
     for i, gene in enumerate(genes):
-        gene_df = df[df['gene'] == gene][['PTCposition', 'NMDeff_Norm']]
+        gene_df = df[df['gene'] == gene][['PTCposition', 'NMDeff']]
         
         try:
             matrix[i, :] = fit_loess_interpolate(gene_df, PTC_POSITIONS)

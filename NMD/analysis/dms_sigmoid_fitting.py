@@ -207,7 +207,7 @@ def fit_sigmoids_to_dms_genes(
     Fit 4-parameter sigmoids to all DMS SP genes and save results.
     
     Args:
-        fitness_df: DMS fitness DataFrame with 'gene', 'PTCposition', 'NMDeff_Norm' columns
+        fitness_df: DMS fitness DataFrame with 'gene', 'PTCposition', 'NMDeff' columns
         output_file: Optional path to save sigmoid parameters
     
     Returns:
@@ -220,10 +220,10 @@ def fit_sigmoids_to_dms_genes(
     failed_genes = []
     
     for gene in genes:
-        gene_df = fitness_df[fitness_df['gene'] == gene][['PTCposition', 'NMDeff_Norm']]
+        gene_df = fitness_df[fitness_df['gene'] == gene][['PTCposition', 'NMDeff']]
         
         x = gene_df['PTCposition'].values
-        y = gene_df['NMDeff_Norm'].values
+        y = gene_df['NMDeff'].values
         
         if len(x) < 4:
             failed_genes.append(gene)
@@ -327,7 +327,7 @@ def fit_sigmoids_to_observations(
         gene_df = fitness_df[fitness_df['gene'] == gene].copy()
         
         positions = gene_df['PTCposition_nt'].values
-        observations = gene_df['NMDeff_Norm'].values
+        observations = gene_df['NMDeff'].values
         
         if len(positions) < 4:
             logger.warning(f"Skipping {gene}: insufficient data ({len(positions)} points)")

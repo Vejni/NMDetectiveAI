@@ -1,478 +1,350 @@
-#!/usr/bin/env python3
-"""
-Manuscript figure: gnomAD Rare vs Common PTC NMD Categories
+"""Figure 8d: gnomAD PTC rarity and gene constraint."""
 
-This script compares the distribution of NMD categories between rare (<0.1% AF)
-and common (>=0.1% AF) PTCs from gnomAD v4.1.
-
-Creates a stacked bar chart showing the proportion of:
-- NMD triggering
-- NMD evading:
-  - Start-proximal (<150 nt from start)
-  - Last exon
-  - 55nt rule (<=55 nt from last EJC)
-  - Long exon (>400 nt)
-  
-Can use either rule-based or AI-predicted NMD status.
-"""
-
-from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from loguru import logger
 from scipy.stats import fisher_exact
+import statsmodels.api as sm
 
+from NMD.analysis.gnomad_classification import (
+    AI_CATEGORIES,
+    RULE_CATEGORIES,
+    apply_gmm_classification,
+    filter_transcript_eligibility,
+    gmm_parameter_table,
+    load_classified_rare_ptcs,
+)
 from NMD.config import (
-    PROCESSED_DATA_DIR,
-    TABLES_DIR,
     EVADING_2_TRIGGERING_COLOUR_GRAD,
-    RAW_DATA_DIR
+    PROCESSED_DATA_DIR,
+    RAW_DATA_DIR,
 )
 from NMD.manuscript.output import get_paths
 
 
-# ============================================================================
-# CONFIGURATION
-# ============================================================================
-
-# Use AI predictions or rule-based annotations
-USE_AI_PREDICTIONS = False  # If True, use AI predictions; if False, use rule-based
-AI_THRESHOLD_TRIGGERING = 0.43
-AI_THRESHOLD_EVADING = -0.17
-
-# Data paths
-RARE_PTC_FILE = PROCESSED_DATA_DIR / "gnomad_v4.1" / "annotated_rare" / "gnomad.v4.1.all_chromosomes.rare_stopgain_snv.mane.annotated_with_predictions.tsv"
-COMMON_PTC_FILE = PROCESSED_DATA_DIR / "gnomad_v4.1" / "annotated_common" / "gnomad.v4.1.all_chromosomes.common_stopgain_snv.mane.annotated_with_predictions.tsv"
-CONSTRAINT_FILE = RAW_DATA_DIR / "annotations" / "supplementary_dataset_11_full_constraint_metrics.tsv"
-
 SCRIPT_NAME = "gnomad_rarity_and_constrain"
-
-# Analysis parameters
-MAF_THRESHOLD = 0.001  # 0.1% threshold
-LONG_EXON_THRESHOLD = 400  # nucleotides
-START_PROX_THRESHOLD = 150  # nucleotides
-LAST_EJC_THRESHOLD = 55  # nucleotides
-
-# Plot parameters
+COMMON_PTC_FILE = (
+    PROCESSED_DATA_DIR
+    / "gnomad_v4.1"
+    / "annotated_common"
+    / "gnomad.v4.1.all_chromosomes.common_stopgain_snv.mane.annotated_with_predictions.tsv"
+)
+CONSTRAINT_FILE = (
+    RAW_DATA_DIR
+    / "annotations"
+    / "supplementary_dataset_11_full_constraint_metrics.tsv"
+)
+CONSTRAINT_GROUPS = ("LOEUF 0-1", "LOEUF 2-9")
+FREQUENCY_GROUPS = ("Rare", "Common")
+GROUP_ORDER = (
+    ("LOEUF 0-1", "Rare"),
+    ("LOEUF 0-1", "Common"),
+    ("LOEUF 2-9", "Rare"),
+    ("LOEUF 2-9", "Common"),
+)
+COLORS = {
+    "Evading": EVADING_2_TRIGGERING_COLOUR_GRAD[0],
+    "Intermediate": "#bdbdbd",
+    "Triggering": EVADING_2_TRIGGERING_COLOUR_GRAD[4],
+}
 DPI = 300
 
-# Colors for categories (consistent with gnomad_nmd_categories.py)
-CATEGORY_COLORS = {
-    'NMD_triggering': EVADING_2_TRIGGERING_COLOUR_GRAD[4],  # '#fb731d' - orange
-    'Last_exon': EVADING_2_TRIGGERING_COLOUR_GRAD[0],  # '#ff9e9d' - pink
-    'Last_EJC_55nt': EVADING_2_TRIGGERING_COLOUR_GRAD[1],  # '#ffdfcb' - light pink
-    'Start_proximal': EVADING_2_TRIGGERING_COLOUR_GRAD[2],  # '#fcbb01' - yellow
-    'Long_exon': EVADING_2_TRIGGERING_COLOUR_GRAD[3],  # '#2778ff' - blue
-}
-
-# Category order for stacking
-CATEGORY_ORDER = ['NMD_triggering', 'Last_exon', 'Last_EJC_55nt', 'Start_proximal', 'Long_exon']
-
-
-# ============================================================================
-# DATA PROCESSING
-# ============================================================================
 
 def load_constraint_metrics() -> pd.DataFrame:
-    """Load gnomAD gene constraint metrics."""
-    logger.info(f"Loading constraint metrics from {CONSTRAINT_FILE}")
-    df = pd.read_csv(CONSTRAINT_FILE, sep='\t')
-    
-    # Keep only relevant columns and deduplicate by gene (take canonical transcript)
-    df = df[['gene', 'oe_lof_upper_bin', 'canonical']].copy()
-    
-    # Prefer canonical transcripts, otherwise take first entry
-    df_canonical = df[df['canonical'] == True].drop_duplicates(subset=['gene'], keep='first')
-    df_non_canonical = df[~df['gene'].isin(df_canonical['gene'])].drop_duplicates(subset=['gene'], keep='first')
-    df_unique = pd.concat([df_canonical, df_non_canonical], ignore_index=True)
-    
-    # Rename for clarity
-    df_unique = df_unique.rename(columns={
-        'gene': 'gene_symbol',
-        'oe_lof_upper_bin': 'loeuf_decile'  # 0-9, where 0 is most constrained
-    })
-    
-    logger.info(f"Loaded constraint metrics for {len(df_unique)} genes")
-    return df_unique[['gene_symbol', 'loeuf_decile']]
-
-def categorize_ptc_rule_based(row):
-    """
-    Categorize a PTC by NMD evasion mechanism using rules.
-    
-    Args:
-        row: DataFrame row with PTC annotations
-        
-    Returns:
-        Category string
-    """
-    # Check evasion rules in priority order
-    # 1. Last exon rule (highest priority)
-    if row['is_in_last_exon']:
-        return 'Last_exon'
-    
-    # 2. Penultimate/55nt rule (within 55 nt of last EJC, not in last exon)
-    if not row['is_in_last_exon'] and row['distance_from_last_ejc'] <= LAST_EJC_THRESHOLD:
-        return 'Last_EJC_55nt'
-    
-    # 3. Start-proximal rule (<150 nt from start)
-    if row['ptc_cds_position'] <= START_PROX_THRESHOLD:
-        return 'Start_proximal'
-    
-    # 4. Long exon rule (in exon > 400 nt)
-    if row['ptc_exon_length'] > LONG_EXON_THRESHOLD:
-        return 'Long_exon'
-    
-    # 5. NMD triggering (doesn't match any evasion rule)
-    return 'NMD_triggering'
+    """Load one LOEUF decile annotation per gene, preferring canonical rows."""
+    constraint = pd.read_csv(
+        CONSTRAINT_FILE,
+        sep="\t",
+        usecols=["gene", "oe_lof_upper_bin", "canonical"],
+    )
+    canonical = constraint[constraint["canonical"].eq(True)].drop_duplicates("gene")
+    other = constraint[~constraint["gene"].isin(canonical["gene"])].drop_duplicates("gene")
+    constraint = pd.concat([canonical, other], ignore_index=True)
+    return constraint.rename(
+        columns={"gene": "gene_symbol", "oe_lof_upper_bin": "loeuf_decile"}
+    )[["gene_symbol", "loeuf_decile"]]
 
 
-def categorize_ptc_ai(row):
-    """
-    Categorize a PTC using AI predictions and rule-based mechanisms.
-    
-    Args:
-        row: DataFrame row with PTC annotations and AI predictions
-        
-    Returns:
-        Category string or None if intermediate prediction
-    """
-    # Check if AI prediction is available and successful
-    if row.get('NMDetectiveAI_status') != 'processed':
-        return None
-    
-    pred = row['NMDetectiveAI_prediction']
-    
-    # Intermediate predictions - exclude
-    if AI_THRESHOLD_EVADING < pred < AI_THRESHOLD_TRIGGERING:
-        return None
-    
-    # Triggering
-    if pred >= AI_THRESHOLD_TRIGGERING:
-        return 'NMD_triggering'
-    
-    # Evading - determine mechanism by rules
-    # Check evasion rules in priority order
-    if row['is_in_last_exon']:
-        return 'Last_exon'
-    
-    if not row['is_in_last_exon'] and row['distance_from_last_ejc'] <= LAST_EJC_THRESHOLD:
-        return 'Last_EJC_55nt'
-    
-    if row['ptc_cds_position'] <= START_PROX_THRESHOLD:
-        return 'Start_proximal'
-    
-    if row['ptc_exon_length'] > LONG_EXON_THRESHOLD:
-        return 'Long_exon'
-    
-    # AI predicted evading but no rule match
-    return 'NMD_triggering'  # Conservative - treat as triggering if no mechanism found
+def _add_constraint_group(variants: pd.DataFrame, frequency: str) -> pd.DataFrame:
+    """Attach LOEUF strata and a frequency label to classified variants."""
+    variants = variants.merge(load_constraint_metrics(), on="gene_symbol", how="left")
+    variants["constraint_group"] = np.select(
+        [
+            variants["loeuf_decile"].isin([0, 1]),
+            variants["loeuf_decile"].between(2, 9),
+        ],
+        CONSTRAINT_GROUPS,
+        default="Missing",
+    )
+    variants["frequency"] = frequency
+    return variants
+
+
+def _composition_table(
+    variants: pd.DataFrame,
+    category_column: str,
+    categories: tuple,
+) -> pd.DataFrame:
+    """Return complete frequency-by-constraint category counts and percentages."""
+    full_index = pd.MultiIndex.from_product(
+        [CONSTRAINT_GROUPS, FREQUENCY_GROUPS, categories],
+        names=["constraint_group", "frequency", category_column],
+    )
+    summary = (
+        variants.groupby(
+            ["constraint_group", "frequency", category_column],
+            observed=True,
+        )
+        .size()
+        .reindex(full_index, fill_value=0)
+        .rename("count")
+        .reset_index()
+    )
+    summary["total"] = summary.groupby(
+        ["constraint_group", "frequency"], observed=True
+    )["count"].transform("sum")
+    summary["percentage"] = 100 * summary["count"] / summary["total"]
+    return summary
+
+
+def _definitive_tests(variants: pd.DataFrame) -> pd.DataFrame:
+    """Compare definitive AI-triggering and AI-evading calls within each stratum."""
+    definitive = variants[variants["ai_category"].isin(["Triggering", "Evading"])]
+    rows = []
+    for constraint_group in CONSTRAINT_GROUPS:
+        subset = definitive[definitive["constraint_group"].eq(constraint_group)]
+        table = pd.crosstab(subset["frequency"], subset["ai_category"]).reindex(
+            index=FREQUENCY_GROUPS,
+            columns=["Triggering", "Evading"],
+            fill_value=0,
+        )
+        odds_ratio, p_value = fisher_exact(table.to_numpy())
+        rows.append(
+            {
+                "constraint_group": constraint_group,
+                "rare_triggering": table.loc["Rare", "Triggering"],
+                "rare_evading": table.loc["Rare", "Evading"],
+                "common_triggering": table.loc["Common", "Triggering"],
+                "common_evading": table.loc["Common", "Evading"],
+                "odds_ratio": odds_ratio,
+                "p_value": p_value,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _interaction_model(variants: pd.DataFrame) -> pd.DataFrame:
+    """Fit gene-clustered logistic model of rarity, constraint, and interaction."""
+    model_data = variants[
+        variants["ai_category"].isin(["Triggering", "Evading"])
+        & variants["constraint_group"].isin(CONSTRAINT_GROUPS)
+    ].copy()
+    model_data["is_rare"] = model_data["frequency"].eq("Rare").astype(int)
+    model_data["is_constrained"] = model_data["constraint_group"].eq("LOEUF 0-1").astype(int)
+    model_data["interaction"] = model_data["is_rare"] * model_data["is_constrained"]
+    model_data["is_triggering"] = model_data["ai_category"].eq("Triggering").astype(int)
+
+    predictors = ["is_rare", "is_constrained", "interaction"]
+    design = sm.add_constant(model_data[predictors])
+    fit = sm.GLM(
+        model_data["is_triggering"],
+        design,
+        family=sm.families.Binomial(),
+    ).fit(cov_type="cluster", cov_kwds={"groups": model_data["gene_symbol"]})
+    confidence_intervals = fit.conf_int()
+    rows = []
+    for term in ["const", *predictors]:
+        rows.append(
+            {
+                "term": term,
+                "coefficient": fit.params[term],
+                "odds_ratio": np.exp(fit.params[term]),
+                "ci_lower": np.exp(confidence_intervals.loc[term, 0]),
+                "ci_upper": np.exp(confidence_intervals.loc[term, 1]),
+                "p_value": fit.pvalues[term],
+                "n_variants": len(model_data),
+                "n_genes": model_data["gene_symbol"].nunique(),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def process_data(source_data_path=None, regenerate=True):
-    """
-    Process gnomAD data and categorize PTCs for rare and common variants.
-    Split rare variants by LOEUF decile (0-1 vs 2-9).
-    
-    Returns:
-        DataFrame with category counts and percentages for each variant type
-    """
-    # Check if output table already exists
-    if source_data_path and source_data_path.exists() and not regenerate:
+    """Classify rare and common PTCs and generate Fig. 8d source tables."""
+    if not regenerate and source_data_path is not None and source_data_path.exists():
         logger.info(f"Loading existing results from {source_data_path}")
-        results_df = pd.read_csv(source_data_path)
-        return results_df
-    
-    logger.info("Starting gnomAD rare vs common comparison...")
-    
-    # Load constraint metrics
-    constraint_df = load_constraint_metrics()
-    
-    # Load rare PTCs
-    logger.info(f"Loading rare PTCs from {RARE_PTC_FILE}")
-    if not RARE_PTC_FILE.exists():
-        raise FileNotFoundError(f"Rare PTC file not found: {RARE_PTC_FILE}")
-    
-    df_rare = pd.read_csv(RARE_PTC_FILE, sep='\t')
-    logger.info(f"Loaded {len(df_rare)} rare PTCs (AF < {MAF_THRESHOLD})")
-    
-    # Merge with constraint data
-    df_rare = df_rare.merge(constraint_df, on='gene_symbol', how='left')
-    logger.info(f"Merged constraint data: {df_rare['loeuf_decile'].notna().sum()} variants have LOEUF info")
-    
-    # Split rare by LOEUF decile
-    df_rare_constrained = df_rare[df_rare['loeuf_decile'].isin([0, 1])].copy()
-    df_rare_other = df_rare[~df_rare['loeuf_decile'].isin([0, 1]) & df_rare['loeuf_decile'].notna()].copy()
-    
-    logger.info(f"Split rare PTCs: {len(df_rare_constrained)} in LOEUF 0-1, {len(df_rare_other)} in LOEUF 2-9")
-    
-    # Load common PTCs
-    logger.info(f"Loading common PTCs from {COMMON_PTC_FILE}")
-    if not COMMON_PTC_FILE.exists():
-        raise FileNotFoundError(f"Common PTC file not found: {COMMON_PTC_FILE}")
-    
-    df_common = pd.read_csv(COMMON_PTC_FILE, sep='\t')
-    logger.info(f"Loaded {len(df_common)} common PTCs (AF >= {MAF_THRESHOLD})")
-    
-    # Categorize PTCs
-    if USE_AI_PREDICTIONS:
-        logger.info("Using AI predictions for categorization")
-        df_rare_constrained['category'] = df_rare_constrained.apply(categorize_ptc_ai, axis=1)
-        df_rare_other['category'] = df_rare_other.apply(categorize_ptc_ai, axis=1)
-        df_common['category'] = df_common.apply(categorize_ptc_ai, axis=1)
-        
-        # Remove intermediate predictions
-        n_rare_constrained_before = len(df_rare_constrained)
-        n_rare_other_before = len(df_rare_other)
-        n_common_before = len(df_common)
-        df_rare_constrained = df_rare_constrained.dropna(subset=['category']).copy()
-        df_rare_other = df_rare_other.dropna(subset=['category']).copy()
-        df_common = df_common.dropna(subset=['category']).copy()
-        
-        logger.info(f"Filtered out {n_rare_constrained_before - len(df_rare_constrained)} rare constrained variants with intermediate predictions")
-        logger.info(f"Filtered out {n_rare_other_before - len(df_rare_other)} rare other variants with intermediate predictions")
-        logger.info(f"Filtered out {n_common_before - len(df_common)} common variants with intermediate predictions")
-    else:
-        logger.info("Using rule-based categorization")
-        df_rare_constrained['category'] = df_rare_constrained.apply(categorize_ptc_rule_based, axis=1)
-        df_rare_other['category'] = df_rare_other.apply(categorize_ptc_rule_based, axis=1)
-        df_common['category'] = df_common.apply(categorize_ptc_rule_based, axis=1)
-    
-    # Count categories for each variant type
-    results = []
-    
-    # Combine all rare for the first set of bars
-    df_rare_all = pd.concat([df_rare_constrained, df_rare_other], ignore_index=True)
-    
-    for variant_type, df in [('All_Rare', df_rare_all), ('Common', df_common), ('Rare_LOEUF_0-1', df_rare_constrained), ('Rare_LOEUF_2-9', df_rare_other)]:
-        total = len(df)
-        category_counts = df['category'].value_counts()
-        
-        logger.info(f"\n{variant_type} variants (n={total}):")
-        for category in CATEGORY_ORDER:
-            count = category_counts.get(category, 0)
-            percentage = (count / total * 100) if total > 0 else 0
-            logger.info(f"  {category}: {count} ({percentage:.1f}%)")
-            
-            results.append({
-                'variant_type': variant_type,
-                'category': category,
-                'count': count,
-                'percentage': percentage,
-                'total': total
-            })
-    
-    # Save results
-    if source_data_path:
-        source_data_path.parent.mkdir(parents=True, exist_ok=True)
-        results_df = pd.DataFrame(results)
-        results_df.to_csv(source_data_path, index=False)
-        logger.info(f"\nResults saved to {source_data_path}")
-    
-    # Compute statistical tests for each category
-    logger.info("Computing statistical tests...")
-    stats_results = []
-    
-    # Test 1: All Rare vs Common
-    for category in CATEGORY_ORDER:
-        rare_all_row = results_df[(results_df['variant_type'] == 'All_Rare') & (results_df['category'] == category)]
-        common_row = results_df[(results_df['variant_type'] == 'Common') & (results_df['category'] == category)]
-        
-        if len(rare_all_row) > 0 and len(common_row) > 0:
-            count_rare = rare_all_row['count'].values[0]
-            total_rare = rare_all_row['total'].values[0]
-            count_common = common_row['count'].values[0]
-            total_common = common_row['total'].values[0]
-            
-            table = [[count_rare, total_rare - count_rare], [count_common, total_common - count_common]]
-            odds_ratio, p_value = fisher_exact(table)
-            
-            stats_results.append({
-                'variant_type': 'Common',
-                'category': category,
-                'comparison': 'All_Rare_vs_Common',
-                'odds_ratio': odds_ratio,
-                'p_value': p_value
-            })
-    
-    # Test 2: Rare LOEUF 0-1 vs Rare LOEUF 2-9
-    for category in CATEGORY_ORDER:
-        rare_01_row = results_df[(results_df['variant_type'] == 'Rare_LOEUF_0-1') & (results_df['category'] == category)]
-        rare_29_row = results_df[(results_df['variant_type'] == 'Rare_LOEUF_2-9') & (results_df['category'] == category)]
-        
-        if len(rare_01_row) > 0 and len(rare_29_row) > 0:
-            count_01 = rare_01_row['count'].values[0]
-            total_01 = rare_01_row['total'].values[0]
-            count_29 = rare_29_row['count'].values[0]
-            total_29 = rare_29_row['total'].values[0]
-            
-            table = [[count_01, total_01 - count_01], [count_29, total_29 - count_29]]
-            odds_ratio, p_value = fisher_exact(table)
-            
-            stats_results.append({
-                'variant_type': 'Rare_LOEUF_0-1',
-                'category': category,
-                'comparison': 'LOEUF_0-1_vs_2-9',
-                'odds_ratio': odds_ratio,
-                'p_value': p_value
-            })
-    
-    stats_df = pd.DataFrame(stats_results)
-    
-    # Merge stats into results_df
-    results_df = results_df.merge(stats_df, on=['variant_type', 'category'], how='left')
-    
-    return results_df
+        composition = pd.read_excel(source_data_path, sheet_name="AI_Composition")
+        tests = pd.read_excel(source_data_path, sheet_name="Definitive_Tests")
+        return composition, tests
+
+    rare, classification, rare_eligibility = load_classified_rare_ptcs()
+    rare = _add_constraint_group(rare, "Rare")
+
+    common = pd.read_csv(COMMON_PTC_FILE, sep="\t")
+    common = common[common["NMDetectiveAI_status"].eq("processed")].copy()
+    common, common_eligibility = filter_transcript_eligibility(common)
+    common = apply_gmm_classification(common, classification)
+    common = _add_constraint_group(common, "Common")
+
+    variants = pd.concat([rare, common], ignore_index=True)
+    variants = variants[variants["constraint_group"].isin(CONSTRAINT_GROUPS)].copy()
+    composition = _composition_table(variants, "ai_category", AI_CATEGORIES)
+    composition["evading_threshold"] = classification.thresholds[0]
+    composition["triggering_threshold"] = classification.thresholds[1]
+    definitive_tests = _definitive_tests(variants)
+    interaction_model = _interaction_model(variants)
+    rule_sensitivity = _composition_table(variants, "rule_category", RULE_CATEGORIES)
+
+    eligibility = pd.concat(
+        [
+            rare_eligibility.assign(frequency="Rare"),
+            common_eligibility.assign(frequency="Common"),
+        ],
+        ignore_index=True,
+    )
+    cohort_summary = (
+        variants.groupby(["constraint_group", "frequency"], observed=True)
+        .agg(variants=("gene_symbol", "size"), genes=("gene_symbol", "nunique"))
+        .reset_index()
+    )
+    common_frequency_note = pd.DataFrame(
+        {
+            "metric": [
+                "Eligible common variants",
+                "Eligible common variants with global AF below 0.001",
+            ],
+            "value": [len(common), int(common["AF"].lt(0.001).sum())],
+            "note": [
+                "Common source files require AF >= 0.001 overall or in an included ancestry.",
+                "Global AF may be below 0.001 when an ancestry-specific AF meets the source criterion.",
+            ],
+        }
+    )
+
+    if source_data_path is not None:
+        with pd.ExcelWriter(source_data_path, engine="openpyxl") as writer:
+            composition.to_excel(writer, sheet_name="AI_Composition", index=False)
+            definitive_tests.to_excel(writer, sheet_name="Definitive_Tests", index=False)
+            interaction_model.to_excel(writer, sheet_name="Interaction_Model", index=False)
+            rule_sensitivity.to_excel(writer, sheet_name="Rule_Sensitivity", index=False)
+            cohort_summary.to_excel(writer, sheet_name="Cohort_Summary", index=False)
+            common_frequency_note.to_excel(writer, sheet_name="Frequency_Definition", index=False)
+            gmm_parameter_table(classification).to_excel(
+                writer, sheet_name="GMM_Parameters", index=False
+            )
+            eligibility.to_excel(writer, sheet_name="Transcript_Eligibility", index=False)
+        logger.info(f"Source data saved to {source_data_path}")
+
+    return composition, definitive_tests
 
 
-# ============================================================================
-# PLOTTING
-# ============================================================================
+def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
+    """Plot AI-category composition for rare and common PTCs within LOEUF strata."""
+    fig, ax = plt.subplots(figsize=(9, 8))
+    x_positions = np.array([0, 1, 2.7, 3.7])
+    bar_width = 0.72
+    bottom = np.zeros(len(GROUP_ORDER))
+    evading_threshold = composition["evading_threshold"].iloc[0]
+    triggering_threshold = composition["triggering_threshold"].iloc[0]
+    legend_labels = {
+        "Evading": f"Evading (≤ {evading_threshold:.2f})",
+        "Intermediate": f"Intermediate ({evading_threshold:.2f} to {triggering_threshold:.2f})",
+        "Triggering": f"Triggering (≥ {triggering_threshold:.2f})",
+    }
 
-def plot_stacked_bar(results_df):
-    """
-    Create stacked bar chart comparing rare (split by LOEUF) and common variants.
-    
-    Args:
-        results_df: DataFrame with category counts and percentages
-    """
-    logger.info("Creating stacked bar chart...")
-    
-    # Prepare data for plotting - order: All Rare, Common, (divider), Rare LOEUF 0-1, Rare LOEUF 2-9
-    variant_types = ['All_Rare', 'Common', 'Rare_LOEUF_0-1', 'Rare_LOEUF_2-9']
-    variant_labels = ['Gnomad\nRare', 'Gnomad\nCommon', 'Rare more\n constrained\n(LOEUF 0-1)', 'Rare less\nconstrained\n(LOEUF 2-9)']
-    
-    # Create figure with more width for 4 bars
-    fig, ax = plt.subplots(figsize=(8, 12), dpi=DPI)
-    
-    # Calculate bar positions with gap for divider between bar 2 and 3
-    x = np.array([0, 1, 2.5, 3.5])  # Add gap after Common
-    bar_width = 0.4
-    
-    # Create stacked bars
-    bottom = np.zeros(len(variant_types))
-    
-    for category in CATEGORY_ORDER:
-        # Get percentages for this category
-        percentages = []
-        for variant_type in variant_types:
-            row = results_df[(results_df['variant_type'] == variant_type) & 
-                           (results_df['category'] == category)]
-            if len(row) > 0:
-                percentages.append(row['percentage'].values[0])
-            else:
-                percentages.append(0)
-        
-        # Plot bar segment
-        color = CATEGORY_COLORS.get(category, '#808080')
-        ax.bar(x, percentages, bar_width, bottom=bottom, 
-               label=category.replace('_', ' '), color=color)
-        
-        # Annotate if significant between All Rare and Common (between bars 0 and 1)
-        if percentages[0] > 0:
-            common_row = results_df[(results_df['variant_type'] == 'Common') & 
-                                    (results_df['category'] == category) & 
-                                    (results_df['comparison'] == 'All_Rare_vs_Common')]
-            if len(common_row) > 0 and pd.notna(common_row['p_value'].values[0]) and common_row['p_value'].values[0] < 0.05:
-                or_val = common_row['odds_ratio'].values[0]
-                p_val = common_row['p_value'].values[0]
-                y_pos = bottom[0] + percentages[0] / 2
-                # Text between All Rare and Common bars
-                text_x = (x[0] + x[1]) / 2
-                ax.text(text_x, y_pos, f'OR={or_val:.2f}\np={p_val:.2e}', 
-                        ha='center', va='center', fontsize=12, color='black', 
-                        fontweight='bold', bbox=dict(boxstyle="round,pad=0.1", facecolor="white", alpha=0.8, edgecolor=color))
-                # Arrows from text to both bars (point to middle of bars at category height)
-                ax.annotate('', xy=(x[0], y_pos), xytext=(text_x - 0.08, y_pos),
-                           arrowprops=dict(arrowstyle='->', color='black', linewidth=1.5, alpha=0.7))
-                ax.annotate('', xy=(x[1], y_pos), xytext=(text_x + 0.08, y_pos),
-                           arrowprops=dict(arrowstyle='->', color='black', linewidth=1.5, alpha=0.7))
-        
-        # Annotate if significant between Rare LOEUF 0-1 and 2-9 (between bars 2 and 3)
-        if percentages[2] > 0:
-            rare_01_row = results_df[(results_df['variant_type'] == 'Rare_LOEUF_0-1') & 
-                                     (results_df['category'] == category) & 
-                                     (results_df['comparison'] == 'LOEUF_0-1_vs_2-9')]
-            if len(rare_01_row) > 0 and pd.notna(rare_01_row['p_value'].values[0]) and rare_01_row['p_value'].values[0] < 0.05:
-                or_val = rare_01_row['odds_ratio'].values[0]
-                p_val = rare_01_row['p_value'].values[0]
-                y_pos = bottom[2] + percentages[2] / 2
-                # Text between LOEUF 0-1 and LOEUF 2-9 bars
-                text_x = (x[2] + x[3]) / 2
-                ax.text(text_x, y_pos, f'OR={or_val:.2f}\np={p_val:.2e}', 
-                        ha='center', va='center', fontsize=12, color='black', 
-                        fontweight='bold', bbox=dict(boxstyle="round,pad=0.1", facecolor="white", alpha=0.8, edgecolor=color))
-                # Arrows from text to both bars (point to middle of bars at category height)
-                ax.annotate('', xy=(x[2], y_pos), xytext=(text_x - 0.08, y_pos),
-                           arrowprops=dict(arrowstyle='->', color='black', linewidth=1.5, alpha=0.7))
-                ax.annotate('', xy=(x[3], y_pos), xytext=(text_x + 0.08, y_pos),
-                           arrowprops=dict(arrowstyle='->', color='black', linewidth=1.5, alpha=0.7))
-        
-        bottom += percentages
-    
-    # Add vertical divider between Common and Rare LOEUF groups
-    divider_x = (x[1] + x[2]) / 2
-    ax.axvline(divider_x, color='black', linestyle='--', linewidth=1.5, alpha=0.5)
-    
-    # Customize plot
-    ax.set_ylabel('Percentage of PTCs', fontsize=20)
-    ax.set_xlabel('Variant type', fontsize=20)
-    ax.set_xticks(x)
-    ax.set_xticklabels(variant_labels, fontsize=16)
-    ax.set_ylim(0, 100)
-    ax.tick_params(axis='y', labelsize=18)
-    
-    # Add legend
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.15), fontsize=16, ncol=2)
-    
-    # Add grid
-    ax.grid(axis='y', alpha=0.3, linestyle=':')
-    ax.set_axisbelow(True)
-    
-    # Style
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    
+    totals = []
+    for constraint_group, frequency in GROUP_ORDER:
+        row = composition[
+            composition["constraint_group"].eq(constraint_group)
+            & composition["frequency"].eq(frequency)
+        ]
+        totals.append(int(row["total"].iloc[0]))
+
+    for category in AI_CATEGORIES:
+        values = []
+        for constraint_group, frequency in GROUP_ORDER:
+            row = composition[
+                composition["constraint_group"].eq(constraint_group)
+                & composition["frequency"].eq(frequency)
+                & composition["ai_category"].eq(category)
+            ]
+            values.append(float(row["percentage"].iloc[0]))
+        values = np.asarray(values)
+        ax.bar(
+            x_positions,
+            values,
+            bar_width,
+            bottom=bottom,
+            color=COLORS[category],
+            label=legend_labels[category],
+        )
+        for x_position, start, value in zip(x_positions, bottom, values):
+            if value >= 7:
+                ax.text(
+                    x_position,
+                    start + value / 2,
+                    f"{value:.1f}%",
+                    ha="center",
+                    va="center",
+                    fontsize=11,
+                    color="white" if category == "Triggering" else "black",
+                )
+        bottom += values
+
+    for pair_index, constraint_group in enumerate(CONSTRAINT_GROUPS):
+        x_left, x_right = x_positions[pair_index * 2:pair_index * 2 + 2]
+        test = tests[tests["constraint_group"].eq(constraint_group)].iloc[0]
+        ax.plot([x_left, x_left, x_right, x_right], [102, 104, 104, 102], color="black", linewidth=1)
+        ax.text(
+            (x_left + x_right) / 2,
+            105,
+            f"OR={test['odds_ratio']:.2f}, p={test['p_value']:.2g}",
+            ha="center",
+            va="bottom",
+            fontsize=10,
+            color=COLORS["Triggering"],
+        )
+
+    labels = [
+        f"{frequency}\n(n={total:,})"
+        for (_, frequency), total in zip(GROUP_ORDER, totals)
+    ]
+    ax.set_xticks(x_positions)
+    ax.set_xticklabels(labels, fontsize=12)
+    ax.text(0.5, -0.14, "More constrained\n(LOEUF 0-1)", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
+    ax.text(3.2, -0.14, "Less constrained\n(LOEUF 2-9)", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
+    ax.axvline(1.85, color="#777777", linewidth=1, linestyle="--")
+    ax.set_ylabel("NMDetective-AI classification (%)", fontsize=14, fontweight="bold")
+    ax.set_ylim(0, 114)
+    ax.set_title(
+        "NMD selection by variant frequency and gene constraint",
+        fontsize=16,
+        fontweight="bold",
+        y=1.05,
+    )
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.05), ncol=3, frameon=True, fontsize=11)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
     plt.tight_layout()
-    plt.title('Distribution of NMD categories by \nvariant type and genetic constraint', fontsize=22, weight='bold')
-
     return fig
 
 
-# ============================================================================
-# MAIN
-# ============================================================================
-
 def main(figure_label=None, figure_number=None, regenerate=True):
-    """Main execution function."""
-    paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    if paths.source_data:
-        paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-    
-    logger.info("="*60)
-    logger.info("gnomAD Rare vs Common NMD Categories Analysis")
-    logger.info("="*60)
-    logger.info(f"Configuration:")
-    logger.info(f"  USE_AI_PREDICTIONS: {USE_AI_PREDICTIONS}")
-    if USE_AI_PREDICTIONS:
-        logger.info(f"  AI_THRESHOLD_TRIGGERING: {AI_THRESHOLD_TRIGGERING}")
-        logger.info(f"  AI_THRESHOLD_EVADING: {AI_THRESHOLD_EVADING}")
-    
-    # Process data
-    results_df = process_data(source_data_path=paths.source_data, regenerate=regenerate)
-    
-    # Create plot
-    fig = plot_stacked_bar(results_df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    logger.info(f"Figure PDF saved to {paths.figure_pdf}")
+    """Generate Fig. 8d and its source-data workbook."""
+    paths = get_paths(
+        SCRIPT_NAME,
+        figure_label=figure_label,
+        figure_number=figure_number,
+        source_data_ext=".xlsx",
+    )
+    composition, tests = process_data(paths.source_data, regenerate=regenerate)
+    fig = plot_from_table(composition, tests)
+    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
+    fig.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(fig)
-    
-    logger.info("="*60)
-    logger.info("Analysis complete!")
-    logger.info("="*60)
+    logger.success(f"Saved Fig. 8d to {paths.figure_png}")
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 PTC_POS_MAX = 250
 
 # Genes to highlight
-HIGHLIGHT_GENES = ["CDKL5", "RUNX1", "NF2", "KDM6A"]
+HIGHLIGHT_GENES = ["EPHA5", "STK11", "NSD1", "ZFHX3"]
 GENE_COLORS = ["#4daf4a", "#ff7f00", "#a65628", "#f781bf"]
 
 FIGURE_SIZE = (12, 8)
@@ -52,13 +52,13 @@ def _build_source_data(dms_data: pd.DataFrame, ptc_data: pd.DataFrame) -> pd.Dat
     rows = []
     # DMS observations for highlighted genes
     for gene in HIGHLIGHT_GENES:
-        gene_df = dms_data[dms_data["gene"] == gene].dropna(subset=["PTCposition_nt", "NMDeff_Norm"])
+        gene_df = dms_data[dms_data["gene"] == gene].dropna(subset=["PTCposition_nt", "NMDeff"])
         for _, r in gene_df.iterrows():
             rows.append({
                 "data_type": "DMS",
                 "gene": gene,
                 "position": r["PTCposition_nt"],
-                "NMDeff_Norm": r["NMDeff_Norm"],
+                "NMDeff": r["NMDeff"],
             })
     # PTC data (for LOESS fit)
     ptc_clean = ptc_data.dropna(subset=["PTC_CDS_pos", "NMDeff_Norm"])
@@ -86,9 +86,9 @@ def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame
     )
 
     # Overall DMS sigmoid
-    dms_clean = dms_data.dropna(subset=["PTCposition_nt", "NMDeff_Norm"])
+    dms_clean = dms_data.dropna(subset=["PTCposition_nt", "NMDeff"])
     try:
-        all_result = fit_logistic(dms_clean["PTCposition_nt"].values, dms_clean["NMDeff_Norm"].values)
+        all_result = fit_logistic(dms_clean["PTCposition_nt"].values, dms_clean["NMDeff"].values)
         x_smooth = np.linspace(dms_clean["PTCposition_nt"].min(), dms_clean["PTCposition_nt"].max(), 300)
         x_scaled = (x_smooth - all_result["x_min"]) / (all_result["x_max"] - all_result["x_min"])
         y_sigmoid = logistic4(x_scaled, *all_result["params"])
@@ -101,15 +101,15 @@ def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame
 
     # Per-gene sigmoid fits
     for i, gene in enumerate(HIGHLIGHT_GENES):
-        gene_clean = dms_data[dms_data["gene"] == gene].dropna(subset=["PTCposition_nt", "NMDeff_Norm"])
+        gene_clean = dms_data[dms_data["gene"] == gene].dropna(subset=["PTCposition_nt", "NMDeff"])
         if len(gene_clean) <= 10:
             continue
         ax.scatter(
-            gene_clean["PTCposition_nt"], gene_clean["NMDeff_Norm"],
+            gene_clean["PTCposition_nt"], gene_clean["NMDeff"],
             color=GENE_COLORS[i], alpha=0.3, s=20, label=f"{gene} observations", zorder=2,
         )
         try:
-            result = fit_logistic(gene_clean["PTCposition_nt"].values, gene_clean["NMDeff_Norm"].values)
+            result = fit_logistic(gene_clean["PTCposition_nt"].values, gene_clean["NMDeff"].values)
             xg = np.linspace(gene_clean["PTCposition_nt"].min(), gene_clean["PTCposition_nt"].max(), 200)
             xg_s = (xg - result["x_min"]) / (result["x_max"] - result["x_min"])
             ax.plot(
@@ -122,6 +122,11 @@ def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame
 
     ax.set_xlabel("PTC Position (nt)", fontsize=18, fontweight="bold")
     ax.set_ylabel("NMD efficiency", fontsize=18, fontweight="bold")
+    ax.set_title(
+        "NMD evading start proximal PTCs in different genes",
+        fontsize=20,
+        fontweight="bold",
+    )
     ax.legend(fontsize=12, loc="best", framealpha=0.9, ncol=2)
     ax.grid(True, alpha=0.3)
     ax.tick_params(labelsize=14)
@@ -132,7 +137,7 @@ def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = False,
+    regenerate: bool = True,
 ):
     """Generate start-proximal examples figure.
 

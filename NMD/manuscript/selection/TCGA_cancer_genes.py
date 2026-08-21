@@ -15,7 +15,7 @@ and its 95% CI are estimated via the Wald method on log(OR):
 A two-sided Z-test yields the p-value.
 
 Requires preprocessed data:
-    - data/processed/selection/stopgain_variants_annotated_annotated.tsv (nonsense variants)
+    - data/processed/selection/stopgain_variants_annotated_annotated_annotated.tsv (nonsense variants)
     - data/interim/selection/synonymous_variants_annotated.tsv (synonymous variants)
 """
 
@@ -24,10 +24,13 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from loguru import logger
 from scipy import stats as scipy_stats
-from sklearn.mixture import GaussianMixture
 
 from NMD.config import PROCESSED_DATA_DIR, INTERIM_DATA_DIR, RAW_DATA_DIR, TABLES_DIR
 from NMD.manuscript.output import get_paths
+from NMD.manuscript.selection.TCGA_TSG_OG import (
+    classify_nmd_regions,
+    fit_per_gene_gmm_thresholds,
+)
 
 SCRIPT_NAME = "TCGA_cancer_genes"
 
@@ -45,7 +48,7 @@ CI_LEVEL = 0.95
 FDR_THRESHOLD = 0.05
 
 # Paths
-STOPGAIN_FILE = PROCESSED_DATA_DIR / "selection" / "stopgain_variants_annotated_annotated.tsv"
+STOPGAIN_FILE = PROCESSED_DATA_DIR / "selection" / "stopgain_variants_annotated_annotated_annotated.tsv"
 SYNONYMOUS_FILE = INTERIM_DATA_DIR / "selection" / "synonymous_variants_annotated.tsv"
 GENE_MAP_FILE = RAW_DATA_DIR / "annotations" / "ensembl_v88_gene_transcript_genesymbol.txt"
 CANCER_GENES_FILE = RAW_DATA_DIR / "annotations" / "cancer_genes.csv"
@@ -54,7 +57,6 @@ FULL_TABLE = TABLES_DIR / "selection" / "tcga_cancer_gene_nmd_ratio.csv"
 # Minimum unique variants to include gene
 MIN_PTC = 3      # Minimum unique PTC variants (lower for TCGA since fewer samples)
 MIN_SYN = 3      # Minimum unique synonymous variants
-MIN_PTC_GMM = 10  # Minimum PTCs per gene required to fit the per-gene GMM threshold
 MAX_SYN_VARS = 500 # if a gene has more drop it
 
 EVADING_NOMINAL_COLOR    = '#ffc8c8'   # nominal only – pale pink
@@ -64,65 +66,6 @@ TRIGGERING_NOMINAL_COLOR  = '#d6f3ff'  # nominal only – pale blue
 TRIGGERING_FDR_COLOR      = '#022778'  # FDR-passing – deep navy
 
 NON_SIG_COLOR = '#d4d4d4'
-
-def fit_per_gene_gmm_thresholds(df: pd.DataFrame, gene_col: str = 'gene_name',
-                                min_ptcs: int = MIN_PTC_GMM) -> dict:
-    """Fit a 2-component GMM to each gene's AI predictions to find a per-gene
-    threshold separating NMD-triggering from NMD-evading PTCs.
-
-    For each gene with at least ``min_ptcs`` valid predictions, a 2-component
-    Gaussian mixture model is fitted. The threshold is the decision boundary
-    where both components have equal posterior probability, found between the
-    two component means.
-
-    Args:
-        df: DataFrame with nonsense variants including 'NMDetectiveAI_prediction'.
-        gene_col: Column name for gene identifiers.
-        min_ptcs: Minimum number of PTCs with valid predictions per gene.
-
-    Returns:
-        Dictionary mapping gene name to threshold value.
-    """
-    thresholds = {}
-    valid_df = df[df['NMDetectiveAI_prediction'].notna()].copy()
-    n_skipped = 0
-
-    for gene, group in valid_df.groupby(gene_col):
-        if len(group) < min_ptcs:
-            continue
-
-        preds = group['NMDetectiveAI_prediction'].values.reshape(-1, 1)
-
-        try:
-            gmm = GaussianMixture(n_components=2, random_state=42)
-            gmm.fit(preds)
-
-            means = gmm.means_.flatten()
-            low_idx = int(np.argmin(means))
-            high_idx = int(np.argmax(means))
-
-            # Skip genes where the two components are nearly identical
-            if abs(means[high_idx] - means[low_idx]) < 0.05:
-                n_skipped += 1
-                continue
-
-            # Decision boundary: where P(high | x) = 0.5
-            x_range = np.linspace(means[low_idx], means[high_idx], 1000).reshape(-1, 1)
-            posteriors = gmm.predict_proba(x_range)
-            high_probs = posteriors[:, high_idx]
-            cross_idx = int(np.argmin(np.abs(high_probs - 0.5)))
-            threshold = float(x_range[cross_idx, 0])
-
-            thresholds[gene] = threshold
-
-        except Exception as e:
-            logger.debug(f"GMM fitting failed for gene {gene}: {e}")
-            continue
-
-    logger.info(f"Fitted per-gene GMM thresholds for {len(thresholds)} genes "
-                f"({n_skipped} skipped due to unimodal distributions)")
-    return thresholds
-
 
 def load_cancer_genes() -> tuple[list, list, pd.DataFrame]:
     """Load cancer gene annotations (oncogenes and tumor suppressors only)."""
@@ -161,65 +104,11 @@ def load_synonymous_variants() -> pd.DataFrame:
     return df
 
 
-def classify_nmd_regions(df: pd.DataFrame, use_preds: bool = True,
-                         gene_thresholds: dict = None,
-                         gene_col: str = 'gene_name') -> pd.DataFrame:
-    """Classify variants into NMD-triggering and NMD-evading regions.
-
-    Always starts with rule-based classification using NMD_status. When
-    ``use_preds=True`` and ``gene_thresholds`` are provided, variants where
-    the AI prediction disagrees with the rule-based classification are marked
-    as 'unknown' (concordance filter), using a per-gene decision boundary.
-
-    Args:
-        df: DataFrame with variant annotations.
-        use_preds: If True, apply AI-based concordance filter.
-        gene_thresholds: Per-gene thresholds from :func:`fit_per_gene_gmm_thresholds`.
-        gene_col: Column name for gene identifiers.
-
-    Returns:
-        DataFrame with added 'nmd_region' column.
-    """
-    df = df.copy()
-
-    # Rule-based classification
-    df['nmd_region'] = df['NMD_status'].map({
-        'NMD_triggering': 'NMD_triggering',
-        'NMD_evading_last_exon': 'NMD_evading',
-        'NMD_evading_long_exon': 'NMD_evading',
-        'NMD_evading_150nt': 'NMD_evading',
-        'NMD_evading_55nt': 'NMD_evading',
-        'NMD_unknown': 'unknown'
-    })
-
-    if use_preds and gene_thresholds and 'NMDetectiveAI_prediction' in df.columns:
-        # Map per-gene thresholds onto each variant
-        df['_gene_thr'] = df[gene_col].map(gene_thresholds)
-        eligible = df['_gene_thr'].notna() & df['NMDetectiveAI_prediction'].notna()
-
-        # AI says triggering (>= threshold) but rule says evading → unknown
-        ai_triggering = df['NMDetectiveAI_prediction'] >= df['_gene_thr']
-        rule_evading = df['nmd_region'] == 'NMD_evading'
-        df.loc[eligible & ai_triggering & rule_evading, 'nmd_region'] = 'unknown'
-
-        # AI says evading (< threshold) but rule says triggering → unknown
-        ai_evading = df['NMDetectiveAI_prediction'] < df['_gene_thr']
-        rule_triggering = df['nmd_region'] == 'NMD_triggering'
-        df.loc[eligible & ai_evading & rule_triggering, 'nmd_region'] = 'unknown'
-
-        n_unknown = (df.loc[eligible, 'nmd_region'] == 'unknown').sum()
-        logger.info(f"AI concordance filter: {n_unknown} variants marked unknown "
-                    f"(out of {eligible.sum()} eligible)")
-        df.drop(columns=['_gene_thr'], inplace=True)
-
-    return df
-
-
 def calculate_nmd_ratios(stopgain_df: pd.DataFrame,
                          synonymous_df: pd.DataFrame,
                          cancer_genes: set,
                          use_ai: bool = False,
-                         gene_thresholds: dict = None,
+                         gene_thresholds: dict | None = None,
                          min_ptc: int = 3,
                          min_syn: int = 3,
                          ci_level: float = 0.95) -> pd.DataFrame:
@@ -230,8 +119,8 @@ def calculate_nmd_ratios(stopgain_df: pd.DataFrame,
         synonymous_df: DataFrame with synonymous variants.
         cancer_genes: Set of cancer gene symbols to analyze.
         use_ai: If True, apply AI-based concordance filter.
-        gene_thresholds: Per-gene GMM thresholds from :func:`fit_per_gene_gmm_thresholds`.
-            Only used when ``use_ai=True``.
+        gene_thresholds: Per-gene two-component GMM boundaries. Only used when
+            ``use_ai=True``.
         min_ptc: Minimum unique PTC variants to include gene.
         min_syn: Minimum unique synonymous variants in each region to include gene.
         ci_level: Confidence level for Wald CI.
@@ -241,9 +130,12 @@ def calculate_nmd_ratios(stopgain_df: pd.DataFrame,
     """
     # Classify regions
     logger.info("Classifying NMD regions...")
-    stopgain_df = classify_nmd_regions(stopgain_df, use_preds=use_ai,
-                                       gene_thresholds=gene_thresholds)
-    synonymous_df = classify_nmd_regions(synonymous_df, use_preds=False)
+    stopgain_df = classify_nmd_regions(
+        stopgain_df,
+        use_concordance_filter=use_ai,
+        gene_thresholds=gene_thresholds,
+    )
+    synonymous_df = classify_nmd_regions(synonymous_df)
     
     logger.info(f"Stop-gained NMD region distribution:")
     logger.info(f"\n{stopgain_df['nmd_region'].value_counts()}")
@@ -487,8 +379,6 @@ def main(figure_label='h', figure_number='7', regenerate=True):
     logger.info("Starting TCGA cancer gene NMD ratio analysis")
     logger.info(f"Configuration:")
     logger.info(f"  USE_AI_PREDICTIONS: {USE_AI_PREDICTIONS}")
-    if USE_AI_PREDICTIONS:
-        logger.info(f"  MIN_PTC_GMM (for per-gene threshold fitting): {MIN_PTC_GMM}")
     logger.info(f"  TOP_N: {TOP_N}")
     logger.info(f"  MIN_PTC: {MIN_PTC}")
     logger.info(f"  MIN_SYN: {MIN_SYN}")
@@ -510,12 +400,7 @@ def main(figure_label='h', figure_number='7', regenerate=True):
         stopgain_df = stopgain_df.merge(gene_map, left_on='Gene', right_on='gene_id', how='left')
         synonymous_df = synonymous_df.merge(gene_map, left_on='Gene', right_on='gene_id', how='left')
         
-        # Fit per-gene GMM thresholds when using AI predictions
-        gene_thresholds = None
-        if USE_AI_PREDICTIONS:
-            gene_thresholds = fit_per_gene_gmm_thresholds(
-                stopgain_df, gene_col='gene_name', min_ptcs=MIN_PTC_GMM
-            )
+        gene_thresholds = fit_per_gene_gmm_thresholds(stopgain_df)
 
         # Calculate ratios
         stats = calculate_nmd_ratios(stopgain_df, synonymous_df,

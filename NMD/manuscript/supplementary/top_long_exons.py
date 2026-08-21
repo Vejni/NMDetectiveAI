@@ -29,7 +29,7 @@ PLOT_TITLE = "Top 25 longest exons with multiple PTCs: NMDetective-AI prediction
 SCRIPT_NAME = "top_long_exons"
 
 # Constants
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 N_EXONS = 25  # Top 25 exons
 GRID_SIZE = 5  # 5x5 grid
 MIN_PTCS_PER_EXON = 5  # Minimum number of PTCs to consider

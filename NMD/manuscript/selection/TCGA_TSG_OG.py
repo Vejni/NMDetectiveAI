@@ -25,7 +25,7 @@ and once with the NMDetectiveAI concordance filter that removes variants
 where rule-based and AI predictions disagree.
 
 Requires preprocessed data:
-    - data/processed/selection/stopgain_variants_annotated_annotated.tsv
+    - data/processed/selection/stopgain_variants_annotated_annotated_annotated.tsv
     - data/interim/selection/synonymous_variants_annotated.tsv
     - data/raw/annotations/ensembl_v88_gene_transcript_genesymbol.txt
     - data/raw/annotations/cancer_genes.csv
@@ -47,7 +47,7 @@ SCRIPT_NAME = "TCGA_TSG_OG"
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-NONSENSE_FILE = PROCESSED_DATA_DIR / "selection" / "stopgain_variants_annotated_annotated.tsv"
+NONSENSE_FILE = PROCESSED_DATA_DIR / "selection" / "stopgain_variants_annotated_annotated_annotated.tsv"
 SYNONYMOUS_FILE = INTERIM_DATA_DIR / "selection" / "synonymous_variants_annotated.tsv"
 GENE_MAP_FILE = RAW_DATA_DIR / "annotations" / "ensembl_v88_gene_transcript_genesymbol.txt"
 CANCER_GENES_FILE = RAW_DATA_DIR / "annotations" / "cancer_genes.csv"
@@ -60,8 +60,6 @@ DISEASE_GENES_FILE = RAW_DATA_DIR / "annotations" / "gene_condition_source_id"
 MIN_PTC_GENE = 10   # Minimum PTCs per gene to enter meta-analysis
 MIN_SYN_GENE = 5    # Minimum synonymous variants per gene
 CI_LEVEL = 0.95     # Wald confidence interval level
-PREDICTION_THRESHOLD_TRIGGERING = 0.43
-PREDICTION_THRESHOLD_EVADING = -0.17
 
 # ---------------------------------------------------------------------------
 # Colours
@@ -138,17 +136,7 @@ def fit_per_gene_gmm_thresholds(
     gene_col: str = "gene_name",
     min_ptcs: int = MIN_PTC_GENE,
 ) -> dict:
-    """Fit a 2-component GMM per gene to find the AI decision boundary.
-
-    Args:
-        df: DataFrame with nonsense variants including
-            ``NMDetectiveAI_prediction``.
-        gene_col: Column containing gene symbols.
-        min_ptcs: Minimum valid predictions per gene.
-
-    Returns:
-        ``{gene_name: threshold}`` dictionary.
-    """
+    """Fit per-gene two-component GMMs to derive AI decision boundaries."""
     thresholds = {}
     valid_df = df[df["NMDetectiveAI_prediction"].notna()].copy()
     n_skipped = 0
@@ -156,21 +144,22 @@ def fit_per_gene_gmm_thresholds(
     for gene, group in valid_df.groupby(gene_col):
         if len(group) < min_ptcs:
             continue
-        preds = group["NMDetectiveAI_prediction"].values.reshape(-1, 1)
+        predictions = group["NMDetectiveAI_prediction"].to_numpy().reshape(-1, 1)
         try:
             gmm = GaussianMixture(n_components=2, random_state=42)
-            gmm.fit(preds)
+            gmm.fit(predictions)
             means = gmm.means_.flatten()
-            low_idx, high_idx = int(np.argmin(means)), int(np.argmax(means))
-            if abs(means[high_idx] - means[low_idx]) < 0.05:
+            low_index, high_index = int(np.argmin(means)), int(np.argmax(means))
+            if abs(means[high_index] - means[low_index]) < 0.05:
                 n_skipped += 1
                 continue
-            x = np.linspace(means[low_idx], means[high_idx], 1000).reshape(-1, 1)
-            probs = gmm.predict_proba(x)[:, high_idx]
-            threshold = float(x[int(np.argmin(np.abs(probs - 0.5))), 0])
-            thresholds[gene] = threshold
-        except Exception as e:
-            logger.debug(f"GMM fitting failed for {gene}: {e}")
+            values = np.linspace(means[low_index], means[high_index], 1000).reshape(-1, 1)
+            high_component_probability = gmm.predict_proba(values)[:, high_index]
+            thresholds[gene] = float(
+                values[int(np.argmin(np.abs(high_component_probability - 0.5))), 0]
+            )
+        except ValueError:
+            continue
 
     logger.info(
         f"Fitted per-gene GMM thresholds for {len(thresholds)} genes "
@@ -188,16 +177,14 @@ def classify_nmd_regions(
     """Assign each variant to NMD-triggering, NMD-evading, or unknown.
 
     Rule-based classification is always applied first.  When
-    ``use_concordance_filter=True``, variants where the AI prediction
-    **disagrees** with the rule-based label are set to ``'unknown'`` and
-    excluded from downstream counting.
+    ``use_concordance_filter=True``, predictions that disagree with the
+    rule-based label are set to ``'unknown'`` using a per-gene GMM boundary.
 
     Args:
         df: Variant table with ``NMD_status`` column.
-        use_concordance_filter: If True, apply the concordance filter.
-        gene_thresholds: Per-gene thresholds from
-            :func:`fit_per_gene_gmm_thresholds`.
-        gene_col: Column name for gene identifiers.
+        use_concordance_filter: If True, apply the AI concordance filter.
+        gene_thresholds: Per-gene two-component GMM boundaries.
+        gene_col: Column containing gene identifiers.
 
     Returns:
         Copy of *df* with added ``nmd_region`` column.
@@ -214,33 +201,20 @@ def classify_nmd_regions(
         "NMD_unknown": "unknown",
     })
 
-    # Step 2 (optional): concordance filter -- mark disagreements as unknown
-    if (
-        use_concordance_filter
-        and gene_thresholds
-        and "NMDetectiveAI_prediction" in df.columns
-    ):
-        df["_thr"] = df[gene_col].map(gene_thresholds)
-        eligible = df["_thr"].notna() & df["NMDetectiveAI_prediction"].notna()
-
-        ai_trig = df["NMDetectiveAI_prediction"] >= df["_thr"]
-        ai_evad = df["NMDetectiveAI_prediction"] < df["_thr"]
-
-        # AI says triggering but rule says evading -> unknown
-        df.loc[eligible & ai_trig & (df["nmd_region"] == "NMD_evading"), "nmd_region"] = "unknown"
-        # AI says evading but rule says triggering -> unknown
-        df.loc[eligible & ai_evad & (df["nmd_region"] == "NMD_triggering"), "nmd_region"] = "unknown"
-
-        # first local thresholds
-        #df.loc[eligible & ai_trig, "nmd_region"] = "NMD_triggering"
-        #df.loc[eligible & ai_evad, "nmd_region"] = "NMD_evading"
-
-        n_unknown = (df.loc[eligible, "nmd_region"] == "unknown").sum()
+    if use_concordance_filter and gene_thresholds:
+        thresholds = df[gene_col].map(gene_thresholds)
+        eligible = thresholds.notna() & df["NMDetectiveAI_prediction"].notna()
+        ai_triggering = df["NMDetectiveAI_prediction"] >= thresholds
+        ai_evading = df["NMDetectiveAI_prediction"] < thresholds
+        discordant = eligible & (
+            (ai_triggering & df["nmd_region"].eq("NMD_evading"))
+            | (ai_evading & df["nmd_region"].eq("NMD_triggering"))
+        )
+        df.loc[discordant, "nmd_region"] = "unknown"
         logger.info(
-            f"Concordance filter: {n_unknown} discordant variants -> unknown "
+            f"Concordance filter: {discordant.sum()} discordant variants -> unknown "
             f"(out of {eligible.sum()} eligible)"
         )
-        df.drop(columns=["_thr"], inplace=True)
 
     return df
 
@@ -611,9 +585,8 @@ def main(figure_label=None, figure_number=None, regenerate=True):
             f"Essential={len(ess_set)}, Other={len(other_set)}"
         )
 
-        # Fit GMM thresholds for AI concordance filter
         gene_thresholds = fit_per_gene_gmm_thresholds(
-            df[df["gene_name"].isin(all_genes)], gene_col="gene_name"
+            df[df["gene_name"].isin(all_genes)]
         )
 
         # ------------------------------------------------------------------
@@ -636,9 +609,11 @@ def main(figure_label=None, figure_number=None, regenerate=True):
             logger.info(f"\n{'='*60}\n{label}\n{'='*60}")
 
             df_cls = classify_nmd_regions(
-                df, use_concordance_filter=use_ai, gene_thresholds=gene_thresholds
+                df,
+                use_concordance_filter=use_ai,
+                gene_thresholds=gene_thresholds,
             )
-            syn_cls = classify_nmd_regions(syn, use_concordance_filter=False)
+            syn_cls = classify_nmd_regions(syn)
 
             logger.info(f"PTC region distribution:\n{df_cls['nmd_region'].value_counts()}")
 

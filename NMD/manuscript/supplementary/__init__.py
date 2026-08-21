@@ -25,6 +25,12 @@ from . import (
     SPreinit_downstream_trinuc,
     SP_all_NMDeff_Norm,
     gnomad_logodds_correlation,
+    start_prox_genome_wide_clusters,
+    gnomad_rule_ai_disagreements,
+    gnomad_inheritance_analysis,
+    expression_nmd_efficiency,
+    splicing_confounding,
+    indel_sensitivity,
 )
 
 __all__ = [
@@ -51,5 +57,11 @@ __all__ = [
     "SPreinit_raw_aug",
     "SPreinit_downstream_trinuc",
     "SP_all_NMDeff_Norm",
-    "gnomad_logodds_correlation"
+    "gnomad_logodds_correlation",
+    "start_prox_genome_wide_clusters",
+    "gnomad_rule_ai_disagreements",
+    "gnomad_inheritance_analysis",
+    "expression_nmd_efficiency",
+    "splicing_confounding",
+    "indel_sensitivity",
 ]

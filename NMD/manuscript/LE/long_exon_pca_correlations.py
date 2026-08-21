@@ -31,7 +31,7 @@ PCA_SCORES_FILE = TABLES_DIR / "exon_analysis" / "long_exon_pca_scores.csv"
 N_PCS = 2
 
 # Figure settings
-FIGURE_SIZE = (9, 5)
+FIGURE_SIZE = (9, 6.5)
 DPI = 300
 
 
@@ -51,6 +51,17 @@ def process_data():
     
     scores_df = pd.read_csv(PCA_SCORES_FILE)
     logger.info(f"Loaded PC scores for {len(scores_df)} exons")
+
+    cds_length_from_5_prime_nt = scores_df["cds_length_from_5_prime_kb"] * 1000
+    cds_length_from_3_prime_nt = scores_df["cds_length_from_3_prime_kb"] * 1000
+    scores_df["total_cds_length_nt"] = (
+        cds_length_from_5_prime_nt
+        + scores_df["cds_exon_length_nt"]
+        + cds_length_from_3_prime_nt
+    )
+    scores_df["relative_exon_position"] = (
+        cds_length_from_5_prime_nt + scores_df["cds_exon_length_nt"] / 2
+    ) / scores_df["total_cds_length_nt"]
     
     # Calculate Spearman correlations
     features = [
@@ -58,7 +69,9 @@ def process_data():
         'cds_exon_number',
         'cds_exon_number_from_3_prime',
         'cds_length_from_5_prime_kb',
-        'cds_length_from_3_prime_kb',
+        'cds_plus_utr3_length_from_3_prime_kb',
+        'total_cds_length_nt',
+        'relative_exon_position',
         'linear_r2',
     ]
     feature_labels = [
@@ -66,7 +79,9 @@ def process_data():
         "CDS exon number from 5' end",
         "CDS exon number from 3' end",
         "CDS length from 5' end (kb)",
-        "CDS length from 3' end (kb)",
+        "Length from 3' end of 3' UTR (kb)",
+        'Total CDS length',
+        'Relative exon position in CDS',
         'Linear fit R²',
     ]
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
@@ -102,7 +117,9 @@ def plot_correlations(source_data):
         "CDS exon number from 5' end",
         "CDS exon number from 3' end",
         "CDS length from 5' end (kb)",
-        "CDS length from 3' end (kb)",
+        "Length from 3' end of 3' UTR (kb)",
+        'Total CDS length',
+        'Relative exon position in CDS',
         'Linear fit R²',
     ]
     x_positions = np.arange(len(pcs))
@@ -129,18 +146,20 @@ def plot_correlations(source_data):
     
     ax.set_xlabel('Principal Component', fontsize=14, fontweight='bold')
     ax.set_ylabel(r'Spearman $\rho$', fontsize=14, fontweight='bold')
-    ax.set_title('Correlation of exon features with PCs', 
-                fontsize=16, fontweight='bold')
     ax.set_xticks(x_positions)
     ax.set_xticklabels(pcs)
-    ax.legend(fontsize=10, loc='upper center', bbox_to_anchor=(0.5, -0.22), ncol=2)
+    ax.legend(fontsize=10, loc='upper center', bbox_to_anchor=(0.5, -0.25), ncol=2)
     ax.axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.5)
     ax.grid(True, alpha=0.2, axis='y')
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     ax.tick_params(labelsize=12)
+
+    # add title in bold
+    ax.set_title('Correlation of exon features with PCs', 
+                fontsize=16, fontweight='bold')
     
-    plt.tight_layout(rect=(0, 0.18, 1, 1))
+    plt.tight_layout(rect=(0, 0.26, 1, 1))
     return fig
 
 

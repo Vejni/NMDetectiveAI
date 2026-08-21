@@ -20,7 +20,6 @@ from scipy.optimize import curve_fit
 from NMD.config import (
     PROCESSED_DATA_DIR,
     MODELS_DIR,
-    OUT_DIR,
     INTERIM_DATA_DIR,
     COLOURS,
     GENCODE_VERSION,
@@ -39,11 +38,7 @@ from NMD.modeling.models.NMDetectiveB import NMDetectiveB
 
 # Model and data paths
 SCRIPT_NAME = "penultimate_exon_predictions"
-CALIBRATION_DIR = Path(__file__).resolve().parents[3] / "reviews" / "calibration"
-ENSEMBLE_DIR = OUT_DIR / "PTC" / "CV5fold_phase3_purity_regression_no_pangolin_ensemble_normalize"
-ENSEMBLE_MANIFEST = CALIBRATION_DIR / "ensemble_checkpoints.csv"
-# Set to None to use the five-model ensemble.
-MODEL_PATH: Path | None = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 PE_DATA_FILE = PROCESSED_DATA_DIR / "DMS_PE" / "fitness.csv"
 PTC_DATA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 
@@ -57,6 +52,7 @@ PLOT_TITLE = "NMDetective-AI predictions vs DMS observations in penultimate and 
 MODEL_STOP_CODONS = ("TAG", "TAA", "TGA")
 MODEL_POINT_AGGREGATION = "median"  # Choose "mean" or "median" for the 4PL input.
 PLOT_ALL_STOP_TYPE_CROSSES = False  # False plots only the aggregated 4PL input points.
+SCALE_DMS_TO_MODEL = False
 
 # Plot parameters
 SMOOTHING_SIGMA = 0  # Gaussian smoothing sigma
@@ -68,9 +64,7 @@ MAX_NTS_LAST_EXON = 100  # Maximum nucleotides to show after last exon junction
 PRED_MARKER_SIZE = 40
 
 # Metric calculation mode
-COMPARE_AGAINST_DMS_LOESS = (
-    True  # If True, compare models against DMS LOESS curve; if False, against raw DMS observations
-)
+COMPARE_AGAINST_DMS_LOESS = False
 INCLUDE_NMDETECTIVE_A = False  # If True, include NMDetective-A predictions in the plot
 
 # Colors (using config COLOURS scheme)
@@ -90,32 +84,6 @@ STOP_MARKERS = {"UAG": "o", "UAA": "s", "UGA": "^"}  # circle  # square  # trian
 # ============================================================================
 # FUNCTIONS
 # ============================================================================
-
-
-def get_ensemble_checkpoint_paths() -> list[Path]:
-    """Return the five representative ensemble checkpoints in fold order."""
-    manifest = pd.read_csv(ENSEMBLE_MANIFEST)
-    expected_folds = [f"representative_{index}" for index in range(1, 6)]
-    if manifest["fold"].tolist() != expected_folds:
-        raise ValueError("Checkpoint manifest must list representative folds 1 through 5")
-
-    checkpoint_paths = []
-    for row in manifest.itertuples(index=False):
-        checkpoint = ENSEMBLE_DIR / row.run_id / f"{row.run_id}.pt"
-        if not checkpoint.exists():
-            raise FileNotFoundError(checkpoint)
-        checkpoint_paths.append(checkpoint)
-    return checkpoint_paths
-
-
-def get_model_paths(model_path: Path | str | None = None) -> list[Path]:
-    """Return the requested single model or the default five-model ensemble."""
-    if model_path is not None:
-        checkpoint = Path(model_path)
-        if not checkpoint.exists():
-            raise FileNotFoundError(checkpoint)
-        return [checkpoint]
-    return get_ensemble_checkpoint_paths()
 
 
 def compute_loess_with_ci(x, y, frac=0.3, n_bootstrap=100, ci=0.95):
@@ -445,15 +413,14 @@ def compute_features_for_ptc_positions(transcript, ptc_positions):
     return pd.DataFrame(features)
 
 
-def process_data(model_path: Path | str | None = MODEL_PATH):
-    """Process data and generate predictions, optionally using one checkpoint."""
+def process_data(model_path: Path | str = MODEL_PATH):
+    """Process data and generate predictions with one NMDetective-AI checkpoint."""
 
     logger.info("Starting data processing...")
-    model_paths = get_model_paths(model_path)
-    if model_path is None:
-        logger.info(f"Ensemble checkpoints: {model_paths}")
-    else:
-        logger.info(f"Single model checkpoint: {model_paths[0]}")
+    checkpoint = Path(model_path)
+    if not checkpoint.exists():
+        raise FileNotFoundError(checkpoint)
+    logger.info(f"NMDetective-AI checkpoint: {checkpoint}")
 
     # Train NMDetective models on somatic TCGA training data
     somatic_csv = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
@@ -490,30 +457,22 @@ def process_data(model_path: Path | str | None = MODEL_PATH):
         predictions_by_stop = {}
         ptc_positions = None
         for stop_codon in MODEL_STOP_CODONS:
-            predictions_by_model = []
-            for checkpoint in model_paths:
-                results = predict_transcript_ptcs(
-                    gene_name=gene_name,
-                    transcript_id=config["transcript_id"],
-                    model_path=str(checkpoint),
-                    max_positions=None,
-                    stop_codon=stop_codon,
-                )
-                if ptc_positions is None:
-                    ptc_positions = results["ptc_positions"]
-                elif not np.array_equal(ptc_positions, results["ptc_positions"]):
-                    raise ValueError(
-                        f"PTC positions differ across ensemble predictions for {gene_name}."
-                    )
-                predictions_by_model.append(results["predictions"])
-
-            predictions_by_stop[stop_codon] = np.median(
-                np.asarray(predictions_by_model, dtype=float), axis=0
+            results = predict_transcript_ptcs(
+                gene_name=gene_name,
+                transcript_id=config["transcript_id"],
+                model_path=str(checkpoint),
+                max_positions=None,
+                stop_codon=stop_codon,
             )
+            if ptc_positions is None:
+                ptc_positions = results["ptc_positions"]
+            elif not np.array_equal(ptc_positions, results["ptc_positions"]):
+                raise ValueError(f"PTC positions differ between stop-codon scans for {gene_name}.")
+            predictions_by_stop[stop_codon] = results["predictions"]
 
         logger.info(
-            f"  Generated predictions from {len(model_paths)} model(s) for each of "
-            f"{len(MODEL_STOP_CODONS)} stop codons ({len(ptc_positions)} positions)"
+            f"  Generated predictions for {len(MODEL_STOP_CODONS)} stop codons "
+            f"({len(ptc_positions)} positions)"
         )
 
         # Get transcript for this gene
@@ -577,18 +536,21 @@ def process_data(model_path: Path | str | None = MODEL_PATH):
         model_values_ai = np.median(
             np.asarray(list(predictions_by_stop.values()), dtype=float), axis=0
         )
-        dms_values = scale_dms_to_model_predictions(
-            pe_data["NMDeff"].values,
-            np.asarray(ptc_positions),
-            model_values_ai,
-            penultimate_junction,
-        )
+        if SCALE_DMS_TO_MODEL:
+            dms_values = scale_dms_to_model_predictions(
+                pe_data["NMDeff"].values,
+                np.asarray(ptc_positions),
+                model_values_ai,
+                penultimate_junction,
+            )
+        else:
+            dms_values = pe_data["NMDeff"].values
         logger.info(
             f"  Scaled DMS range for {gene_name}: "
             f"[{dms_values.min():.3f}, {dms_values.max():.3f}]"
         )
 
-        # Store PE DMS observations after matching their scale to ensemble AI.
+        # Store PE DMS observations after matching their scale to NMDetective-AI.
         for pos, nmd_eff, stop_type in zip(
             pe_nt_positions, dms_values, pe_data["stop_type"]
         ):
@@ -797,7 +759,7 @@ def plot_from_table(df):
                 pred_df_plot["prediction_a"].values,
             )
 
-        # Choose comparison target: DMS LOESS or raw DMS observations
+        # Use raw DMS for rank agreement and the LOESS curve for scale-free shape agreement.
         if COMPARE_AGAINST_DMS_LOESS:
             # Interpolate DMS LOESS at observation positions
             dms_target = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
@@ -808,26 +770,19 @@ def plot_from_table(df):
         corr_ai = stats.spearmanr(pred_ai_at_obs, dms_target)[0]
         corr_b = stats.spearmanr(pred_b_at_obs, dms_target)[0]
 
-        # Calculate R²
-        from sklearn.metrics import r2_score
-
-        r2_ai = r2_score(dms_target, pred_ai_at_obs)
-        r2_b = r2_score(dms_target, pred_b_at_obs)
+        dms_loess_at_obs = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
+        shape_r2_ai = stats.pearsonr(pred_ai_at_obs, dms_loess_at_obs)[0] ** 2
+        shape_r2_b = stats.pearsonr(pred_b_at_obs, dms_loess_at_obs)[0] ** 2
 
         if INCLUDE_NMDETECTIVE_A:
             corr_a = stats.spearmanr(pred_a_at_obs, dms_target)[0]
-            r2_a = r2_score(dms_target, pred_a_at_obs)
-
-        # Calculate correlation and R² for DMS LOESS vs DMS observations (always against raw obs)
-        dms_loess_at_obs = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
-        corr_dms_loess = stats.spearmanr(dms_loess_at_obs, obs_values_unique)[0]
-        r2_dms_loess = r2_score(obs_values_unique, dms_loess_at_obs)
+            shape_r2_a = stats.pearsonr(pred_a_at_obs, dms_loess_at_obs)[0] ** 2
 
         # Calculate correlation between TCGA LOESS and DMS
         # Interpolate TCGA LOESS at DMS positions
         tcga_loess_at_dms = np.interp(obs_positions_unique, x_smooth, y_smooth)
         corr_tcga_dms = stats.spearmanr(tcga_loess_at_dms, dms_target)[0]
-        r2_tcga_dms = r2_score(dms_target, tcga_loess_at_dms)
+        shape_r2_tcga_dms = stats.pearsonr(tcga_loess_at_dms, dms_loess_at_obs)[0] ** 2
 
         # Fit 4-parameter logistic (4PL) to NMDetective-AI predictions and evaluate vs DMS
         sigmoid_label = None
@@ -881,8 +836,8 @@ def plot_from_table(df):
                 obs_norm = (obs_positions_unique - pe_start) / x_range
                 sig_at_obs = np.interp(obs_norm, x_sig_norm, y_sig)
                 corr_sig = stats.spearmanr(sig_at_obs, dms_target)[0]
-                r2_sig = r2_score(dms_target, sig_at_obs)
-                sigmoid_label = f"NMDetective-4PL (ρ={corr_sig:.3f}, R²={r2_sig:.3f})"
+                shape_r2_sig = stats.pearsonr(sig_at_obs, dms_loess_at_obs)[0] ** 2
+                sigmoid_label = f"NMDetective-4PL (ρ={corr_sig:.3f}, shape r²={shape_r2_sig:.3f})"
         except Exception as e:
             logger.warning(f"Sigmoid fit failed for {gene_name}: {e}")
             sigmoid_label = None
@@ -982,7 +937,7 @@ def plot_from_table(df):
                 linestyle="None",
                 label=(
                     f"NMDetective-AI {MODEL_POINT_AGGREGATION} "
-                    f"(ρ={corr_ai:.3f}, R²={r2_ai:.3f})"
+                    f"(ρ={corr_ai:.3f}, shape r²={shape_r2_ai:.3f})"
                 ),
             ),
         ]
@@ -995,7 +950,7 @@ def plot_from_table(df):
                     color=MODEL_A_COLOR,
                     linewidth=2.5,
                     linestyle="--",
-                    label=f"NMDetective-A (ρ={corr_a:.3f}, R²={r2_a:.3f})",
+                    label=f"NMDetective-A (ρ={corr_a:.3f}, shape r²={shape_r2_a:.3f})",
                 )
             )
 
@@ -1007,21 +962,21 @@ def plot_from_table(df):
                     color=MODEL_B_COLOR,
                     linewidth=2.5,
                     linestyle=":",
-                    label=f"NMDetective-B (ρ={corr_b:.3f}, R²={r2_b:.3f})",
+                    label=f"NMDetective-B (ρ={corr_b:.3f}, shape r²={shape_r2_b:.3f})",
                 ),
                 Line2D(
                     [0],
                     [0],
                     color=TCGA_LOESS_COLOR,
                     linewidth=2.5,
-                    label=f"TCGA LOESS fit (ρ={corr_tcga_dms:.3f}, R²={r2_tcga_dms:.3f})",
+                    label=f"TCGA LOESS fit (ρ={corr_tcga_dms:.3f}, shape r²={shape_r2_tcga_dms:.3f})",
                 ),
                 Line2D(
                     [0],
                     [0],
                     color=PE_COLOR,
                     linewidth=3,
-                    label=f"DMS LOESS fit (ρ={corr_dms_loess:.3f}, R²={r2_dms_loess:.3f})",
+                    label="DMS LOESS fit",
                 ),
                 Line2D(
                     [0],
@@ -1061,7 +1016,7 @@ def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
     regenerate: bool = True,
-    model_path: Path | str | None = MODEL_PATH,
+    model_path: Path | str = MODEL_PATH,
 ):
     """Generate penultimate exon predictions figure.
 
@@ -1069,7 +1024,7 @@ def main(
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
         regenerate: If False and source data exists, skip processing.
-        model_path: Optional checkpoint path. If omitted, use the five-model ensemble.
+        model_path: NMDetective-AI checkpoint to evaluate.
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,

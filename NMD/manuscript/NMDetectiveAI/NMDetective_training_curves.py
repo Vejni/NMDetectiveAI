@@ -28,7 +28,7 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "NMDetective_training_curves"
 
 # Data paths
-DATA_FILE = INTERIM_DATA_DIR / "training" / "wandb_export_2026-08-05T15_33_54.126+02_00.csv"
+DATA_FILE = INTERIM_DATA_DIR / "training" / "wandb_export_2026-08-18T09_05_18.136+02_00.csv"
 
 # Smoothing parameter (sigma for gaussian filter)
 SMOOTHING_SIGMA = 1.0  # Adjust to control smoothness of curves
@@ -47,27 +47,53 @@ DPI = 300
 
 # Font sizes
 AXIS_LABEL_FONTSIZE = 16
-LEGEND_FONTSIZE = 16
-ANNOTATION_FONTSIZE = 16
+LEGEND_FONTSIZE = 12
+ANNOTATION_FONTSIZE = 10
 TICK_FONTSIZE = 14
-PLOT_TITLE = "Generalization performance during training"
-PLOT_TITLE_FONTSIZE = 18
 
 # Labels for legend
 LABELS = {
-    'nmdetective_ai': 'NMDetectiveAI',
+    'nmdetective_ai': 'NMDetective-AI',
     'ptc_lp': 'Orthrus probing only',
     'ptc_random': 'Mamba no pretraining'
 }
 
 # Training parameters
-MAX_STEP = 60  # Cut graph at step 100
-EARLY_STOPPING_STEP = 42  # Step where early stopping occurred
+PROBING_RUN_NAME = "PTC_LP - val_correlation"
+RANDOM_RUN_NAME = "PTC_from_random - val_correlation"
 
 
 # ============================================================================
 # DATA PROCESSING
 # ============================================================================
+
+def _get_production_correlation_column(df: pd.DataFrame) -> str:
+    """Return the production-model validation-correlation column in a W&B export."""
+    candidates = [
+        column
+        for column in df.columns
+        if column.endswith(" - val_correlation")
+        and column not in {PROBING_RUN_NAME, RANDOM_RUN_NAME}
+    ]
+    if len(candidates) != 1:
+        raise ValueError(
+            "Expected one production validation-correlation column, found "
+            f"{candidates}."
+        )
+    return candidates[0]
+
+
+def _first_sustained_crossing(
+    df: pd.DataFrame,
+    reference_value: float,
+) -> int | None:
+    """Return the first step after which the random model stays above a reference."""
+    above_reference = df["ptc_random_val_correlation_smooth"] >= reference_value
+    for index in df.index[above_reference]:
+        if above_reference.loc[index:].all():
+            return int(df.loc[index, "step"])
+    return None
+
 
 def process_data():
     """Load and process training data."""
@@ -76,47 +102,35 @@ def process_data():
     df = pd.read_csv(DATA_FILE)
     logger.info(f"Loaded {len(df)} training steps")
     
-    # Filter to MAX_STEP
-    df = df[df['Step'] <= MAX_STEP]
-    logger.info(f"Filtered to {len(df)} steps (up to step {MAX_STEP})")
+    production_column = _get_production_correlation_column(df)
     
     # Extract relevant columns and rename for clarity
     df_processed = pd.DataFrame({
         'step': df['Step'],
         # NMDetectiveAI
-        'nmdetective_ai_val_correlation': df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation'],
+        'nmdetective_ai_val_correlation': df[production_column],
         # PTC_LP
-        'ptc_lp_val_correlation': df['PTC_LP - val_correlation'],
+        'ptc_lp_val_correlation': df[PROBING_RUN_NAME],
         # PTC_from_random
-        'ptc_random_val_correlation': df['PTC_from_random - val_correlation'],
+        'ptc_random_val_correlation': df[RANDOM_RUN_NAME],
     })
     
-    # Check if we should use smoothed columns (MIN/MAX)
-    use_smoothed = False
-    if 'PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN' in df.columns:
-        logger.info("Detected MIN/MAX columns for smoothing")
-        if not df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation'].equals(df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN']):
-            use_smoothed = True
-            logger.info("Using pre-smoothed MIN/MAX columns")
-            df_processed['nmdetective_ai_val_correlation_smooth'] = df['PTC_fixed_chr1_chr17_phase3_purity_regression_no_pangolin_log_expression_normalize_foldhistorical_chr1_chr17 - val_correlation__MIN']
-            df_processed['ptc_lp_val_correlation_smooth'] = df['PTC_LP - val_correlation__MIN']
-            df_processed['ptc_random_val_correlation_smooth'] = df['PTC_from_random - val_correlation__MIN']
-
-    if not use_smoothed:
-        logger.info(f"Applying Gaussian smoothing with sigma={SMOOTHING_SIGMA}")
-        for col, smooth_col in [
-            ('nmdetective_ai_val_correlation', 'nmdetective_ai_val_correlation_smooth'),
-            ('ptc_lp_val_correlation', 'ptc_lp_val_correlation_smooth'),
-            ('ptc_random_val_correlation', 'ptc_random_val_correlation_smooth'),
-        ]:
-            if df_processed[col].notna().sum() > 0:
-                mask = df_processed[col].notna()
-                smoothed = df_processed[col].copy()
-                if mask.sum() > SMOOTHING_SIGMA:
-                    smoothed[mask] = gaussian_filter1d(df_processed.loc[mask, col], sigma=SMOOTHING_SIGMA)
-                df_processed[smooth_col] = smoothed
-            else:
-                df_processed[smooth_col] = df_processed[col]
+    logger.info(f"Applying Gaussian smoothing with sigma={SMOOTHING_SIGMA}")
+    for col, smooth_col in [
+        ('nmdetective_ai_val_correlation', 'nmdetective_ai_val_correlation_smooth'),
+        ('ptc_lp_val_correlation', 'ptc_lp_val_correlation_smooth'),
+        ('ptc_random_val_correlation', 'ptc_random_val_correlation_smooth'),
+    ]:
+        if df_processed[col].notna().sum() > 0:
+            mask = df_processed[col].notna()
+            smoothed = df_processed[col].copy()
+            if mask.sum() > SMOOTHING_SIGMA:
+                smoothed[mask] = gaussian_filter1d(
+                    df_processed.loc[mask, col], sigma=SMOOTHING_SIGMA
+                )
+            df_processed[smooth_col] = smoothed
+        else:
+            df_processed[smooth_col] = df_processed[col]
     
     logger.info(f"Data processing complete. {len(df_processed)} steps ready for plotting")
 
@@ -128,6 +142,10 @@ def process_data():
         'ptc_random_val_correlation_smooth'
     ]]
     
+    probing_endpoint = df_processed['ptc_lp_val_correlation_smooth'].dropna().iloc[-1]
+    crossing_step = _first_sustained_crossing(df_processed, probing_endpoint)
+    df_processed['probing_endpoint'] = probing_endpoint
+    df_processed['random_reaches_probing_step'] = crossing_step
     return df_processed
 
 
@@ -179,29 +197,65 @@ def plot_from_table(df_plot):
         linestyle=':'
     )
 
-    # Add vertical line for early stopping
-    ax.axvline(x=EARLY_STOPPING_STEP, color='gray', linestyle='-.', linewidth=1.5, alpha=0.7, zorder=1)
-
-    # Add text annotation for early stopping
-    y_pos = ax.get_ylim()[1] * 0.85  # Position at 85% of y-axis height
-    ax.text(
-        EARLY_STOPPING_STEP + 2, y_pos,
-        'Early stopping\n(~ 3 epochs)',
-        fontsize=ANNOTATION_FONTSIZE,
-        color='gray',
-        verticalalignment='top'
+    probing_endpoint = df_plot['probing_endpoint'].dropna().iloc[0]
+    crossing_steps = df_plot['random_reaches_probing_step'].dropna()
+    max_step = df_plot['step'].max()
+    probing_final_step = df_plot.loc[mask_lp, 'step'].max()
+    production_endpoint = (
+        df_plot['nmdetective_ai_val_correlation_smooth'].dropna().iloc[-1]
     )
+    production_final_step = df_plot.loc[mask_ai, 'step'].max()
+    ax.hlines(
+        production_endpoint,
+        production_final_step,
+        max_step,
+        color=COLORS['nmdetective_ai'],
+        alpha=0.4,
+        linewidth=1.5,
+        linestyle='-',
+        zorder=1,
+    )
+    ax.hlines(
+        probing_endpoint,
+        probing_final_step,
+        max_step,
+        color=COLORS['ptc_lp'],
+        alpha=0.45,
+        linewidth=1.5,
+        linestyle='--',
+        zorder=1,
+    )
+
+    if not crossing_steps.empty:
+        crossing_step = crossing_steps.iloc[0]
+        ax.scatter(
+            crossing_step,
+            probing_endpoint,
+            color=COLORS['ptc_random'],
+            edgecolor='white',
+            linewidth=0.8,
+            s=55,
+            zorder=4,
+        )
+        ax.annotate(
+            f'Random initialization reaches\nprobing-only performance (step {crossing_step:.0f})',
+            xy=(crossing_step, probing_endpoint),
+            xytext=(max_step * 0.53, probing_endpoint + 0.08),
+            arrowprops={'arrowstyle': '-', 'color': 'gray', 'linewidth': 1},
+            fontsize=ANNOTATION_FONTSIZE,
+            color='gray',
+            verticalalignment='top',
+        )
 
     # Formatting
     ax.set_xlabel('Training step', fontsize=AXIS_LABEL_FONTSIZE, fontweight='bold')
     ax.set_ylabel('Validation correlation', fontsize=AXIS_LABEL_FONTSIZE, fontweight='bold')
 
-    ax.legend(loc='right', bbox_to_anchor=(0.6, 0.35), frameon=True, framealpha=0.9, fontsize=LEGEND_FONTSIZE)
+    ax.legend(loc='lower right', frameon=True, framealpha=0.9, fontsize=LEGEND_FONTSIZE)
     ax.grid(True, alpha=0.3, linestyle=':', zorder=0)
     ax.spines['top'].set_visible(False)
-    ax.set_xlim(0, MAX_STEP)
+    ax.set_xlim(0, max_step)
     ax.tick_params(axis='both', which='major', labelsize=TICK_FONTSIZE)
-    ax.set_title(PLOT_TITLE, fontsize=PLOT_TITLE_FONTSIZE, fontweight='bold', pad=15)
     plt.tight_layout()
     return fig
 

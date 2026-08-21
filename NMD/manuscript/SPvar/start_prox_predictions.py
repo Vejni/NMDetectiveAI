@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import torch
-from scipy.stats import spearmanr
+from scipy.stats import pearsonr, spearmanr
 from statsmodels.nonparametric.smoothers_lowess import lowess
 from loguru import logger
 from genome_kit import Genome
@@ -53,7 +53,7 @@ DMS_SP_FILE = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
 PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 
 # Gene configurations - using MANE transcripts
-GENE_NAMES = ["MTOR", "CDKL5"]  # Genes to plot
+GENE_NAMES = ["MTOR", "TP53"]  # Genes to plot
 ANNOTATION_FILE = RAW_DATA_DIR / "annotations" / "ensembl_v88_gene_transcript_genesymbol.txt"
 
 # Plot parameters
@@ -333,7 +333,7 @@ def process_data(source_data_path=None, regenerate=True):
             dms_positions_nt = dms_data['PTCposition_nt'].tolist()
 
             # Predict with NMDetective-AI on DMS sequences
-            label_col = "NMDeff_Norm"
+            label_col = "NMDeff"
             eval_dataset = SequenceDataset(dms_data, dms_sequences, label_col=label_col)
             eval_loader = DataLoader(eval_dataset, batch_size=1)
 
@@ -414,7 +414,7 @@ def process_data(source_data_path=None, regenerate=True):
                 'gene': gene_name,
                 'transcript_id': transcript.id,
                 'ptc_position_cds': row['PTCposition_nt'],
-                'dms_value': row['NMDeff_Norm'],  # Use raw DMS value
+                'dms_value': row['NMDeff'],  # Use raw DMS value
                 'data_type': 'dms'
             })
 
@@ -467,38 +467,29 @@ def plot_from_table(df):
         dms_data = dms_data[dms_data['ptc_position_cds'] <= MAX_PTC_POSITION]
         dms_data = dms_data.sort_values('ptc_position_cds')
         
-        # Calculate Spearman correlations if we have overlapping data
+        # Compare point-level ranking with raw DMS and shape with the DMS LOESS curve.
         spearman_ai, spearman_a, spearman_b = None, None, None
+        shape_r2_ai, shape_r2_a, shape_r2_b = None, None, None
         
         if len(pred_data) > 0 and len(dms_data) > 0:
-            # For USE_DMS_SEQUENCES mode, predictions and DMS are at same positions
-            # For generated PTC mode, need to match by position
-            if USE_DMS_SEQUENCES:
-                # Direct comparison - predictions were made on DMS sequences
-                if 'dms_value' in pred_data.columns:
-                    # DMS values are stored with predictions
-                    dms_vals = pred_data['dms_value'].values
-                    ai_vals = pred_data['prediction_ai'].values
-                    a_vals = pred_data['prediction_a'].values
-                    b_vals = pred_data['prediction_b'].values
-                    
-                    spearman_ai, _ = spearmanr(ai_vals, dms_vals)
-                    spearman_a, _ = spearmanr(a_vals, dms_vals)
-                    spearman_b, _ = spearmanr(b_vals, dms_vals)
-            else:
-                # Need to interpolate predictions at DMS positions
-                dms_positions = dms_data['ptc_position_cds'].values
-                dms_vals = dms_data['dms_value'].values
-                pred_positions = pred_data['ptc_position_cds'].values
-                
-                # Interpolate predictions at DMS positions
-                ai_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_ai'].values)
-                a_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_a'].values)
-                b_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_b'].values)
-                
-                spearman_ai, _ = spearmanr(ai_interp, dms_vals)
-                spearman_a, _ = spearmanr(a_interp, dms_vals)
-                spearman_b, _ = spearmanr(b_interp, dms_vals)
+            dms_positions = dms_data['ptc_position_cds'].values
+            dms_vals = dms_data['dms_value'].values
+            dms_loess = lowess(dms_vals, dms_positions, frac=LOESS_FRAC)
+            dms_loess_at_positions = np.interp(
+                dms_positions, dms_loess[:, 0], dms_loess[:, 1],
+            )
+            pred_positions = pred_data['ptc_position_cds'].values
+
+            ai_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_ai'].values)
+            a_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_a'].values)
+            b_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_b'].values)
+
+            spearman_ai, _ = spearmanr(ai_interp, dms_vals)
+            spearman_a, _ = spearmanr(a_interp, dms_vals)
+            spearman_b, _ = spearmanr(b_interp, dms_vals)
+            shape_r2_ai = pearsonr(ai_interp, dms_loess_at_positions).statistic ** 2
+            shape_r2_a = pearsonr(a_interp, dms_loess_at_positions).statistic ** 2
+            shape_r2_b = pearsonr(b_interp, dms_loess_at_positions).statistic ** 2
         
         # Plot predictions (no smoothing)
         if len(pred_data) > 0:
@@ -510,9 +501,9 @@ def plot_from_table(df):
             label_b = 'NMDetective-B'
             
             if spearman_ai is not None:
-                label_ai += f' (ρ={spearman_ai:.2f})'
-                label_a += f' (ρ={spearman_a:.2f})'
-                label_b += f' (ρ={spearman_b:.2f})'
+                label_ai += f' (ρ={spearman_ai:.2f}, shape r²={shape_r2_ai:.2f})'
+                label_a += f' (ρ={spearman_a:.2f}, shape r²={shape_r2_a:.2f})'
+                label_b += f' (ρ={spearman_b:.2f}, shape r²={shape_r2_b:.2f})'
             
             # Plot NMDetective-AI predictions
             ax.plot(positions, pred_data['prediction_ai'].values, 
@@ -547,7 +538,7 @@ def plot_from_table(df):
             if len(dms_values) > 10:
                 dms_loess = lowess(dms_values, dms_positions, frac=LOESS_FRAC)
                 ax.plot(dms_loess[:, 0], dms_loess[:, 1],
-                       color=DMS_SMOOTH_COLOR, linewidth=2.5,
+                       color=DMS_COLOR, linewidth=2.5,
                        label=dms_loess_label, zorder=1)
         
         # Customize subplot
@@ -566,8 +557,14 @@ def plot_from_table(df):
     
     # Set x-label only on bottom subplot
     axes[-1].set_xlabel('PTC Position (nt)', fontsize=18, fontweight='bold')
+    fig.suptitle(
+        'Predicted NMD efficiency of start proximal PTCs',
+        fontsize=20,
+        fontweight='bold',
+        y=0.93,
+    )
     
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0, 1, 0.93))
     
     return fig
 
@@ -576,7 +573,7 @@ def plot_from_table(df):
 # MAIN FUNCTION
 # ============================================================================
 
-def main(figure_label=None, figure_number=None, regenerate=False):
+def main(figure_label=None, figure_number=None, regenerate=True):
     """Main execution function."""
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
     paths.figure_png.parent.mkdir(parents=True, exist_ok=True)

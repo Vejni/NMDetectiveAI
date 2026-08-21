@@ -83,16 +83,19 @@ def build_transcript_exon_info(transcript_ids: list[str]) -> dict:
     """
     genome = Genome(GENCODE_VERSION)
     info = {}
+    transcripts_by_base_id = {
+        transcript.id.split(".")[0]: transcript
+        for transcript in genome.transcripts
+    }
 
     for tid in tqdm(transcript_ids, desc="Fetching exon info", leave=False):
         base_id = tid.split(".")[0]
-        matches = [t for t in genome.transcripts if t.id.split(".")[0] == base_id]
-        if not matches:
+        transcript = transcripts_by_base_id.get(base_id)
+        if transcript is None:
             continue
-        t = matches[0]
-        if not hasattr(t, "cdss") or not t.cdss:
+        if not hasattr(transcript, "cdss") or not transcript.cdss:
             continue
-        cdss = list(t.cdss)
+        cdss = list(transcript.cdss)
         if len(cdss) < 2:          # single-exon gene — no EJC-based NMD
             continue
         first_exon_len = len(cdss[0])

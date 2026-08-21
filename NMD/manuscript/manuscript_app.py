@@ -55,6 +55,7 @@ from NMD.manuscript.SPvar import (
     start_prox_examples,
     start_prox_correlations,
     start_prox_predictions,
+    start_prox_comparison,
     start_prox_clustering,
 )
 from NMD.manuscript.selection import (
@@ -71,17 +72,11 @@ from NMD.manuscript.supplementary import (
     NMDeff_distributions,
     SP_all_raw,
     SP_all_NMDeff_Norm,
-    cancer_gene_selection_scores,
     preprocessing_stats,
     top_long_exons,
     hyperparameter_sweep,
     long_exon_DMS_PTC_comparison_full,
     penultimate_exon_genome_wide,
-    SPreinit_ptc_curves,
-    SPreinit_ptc_curves_aug,
-    context_downstream_trinuc,
-    gnomad_logodds_correlation,
-    DMS_interreplicate_correlations_full,
     DMS_interreplicate_correlations_all,
     DMS_interreplicate_correlations_filtered,
     DMS_PE_raw,
@@ -92,6 +87,12 @@ from NMD.manuscript.supplementary import (
     SPreinit_raw_non_aug,
     SPreinit_raw_aug,
     SPreinit_downstream_trinuc,
+    start_prox_genome_wide_clusters,
+    gnomad_rule_ai_disagreements,
+    gnomad_inheritance_analysis,
+    expression_nmd_efficiency,
+    splicing_confounding,
+    indel_sensitivity,
 )
 
 from NMD.manuscript.output import get_paths
@@ -106,21 +107,18 @@ app = typer.Typer(help="Generate manuscript figures")
 #   source_data_ext: ".csv" for single panel, ".xlsx" for multi-panel/sheet
 
 FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
+    "Fig1": [
+        ("b", NMDetective_training_curves, ".csv"),
+        ("c", NMDetective_comparison, ".csv"),
+        ("def", data_interreplicate_correlation, ".xlsx"),
+        ("g", NMDetective_recurrent_PTCs, ".csv"),
+    ],
     "Fig2": [
-        ("a", NMDetective_training_curves, ".csv"),
-        ("b", NMDetective_comparison, ".csv"),
-        ("cde", data_interreplicate_correlation, ".xlsx"),
-        ("f", NMDetective_recurrent_PTCs, ".csv"),
+        ("de", penultimate_exon_predictions, ".xlsx"),
+        ("f", penultimate_exon_fit_quality, ".xlsx"),
+        ("g", penultimate_exon_curves, ".xlsx"),
     ],
     "Fig3": [
-        ("cde", DMS_interreplicate_correlations, ".xlsx"),
-    ],
-    "Fig4": [
-        ("bc", penultimate_exon_predictions, ".xlsx"),
-        ("d", penultimate_exon_fit_quality, ".xlsx"),
-        ("e", penultimate_exon_curves, ".xlsx"),
-    ],
-    "Fig5": [
         ("b", long_exon_overview, ".xlsx"),
         ("c", long_exon_regression, ".csv"),
         ("d", long_exon_pca_scatter, ".csv"),
@@ -128,14 +126,15 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("f", long_exon_pca_correlations, ".csv"),
         ("g", long_exon_pca_examples, ".xlsx"),
     ],
-    "Fig6": [
+    "Fig4": [
         ("b", start_prox_examples, ".csv"),
         ("c", start_prox_pca, ".csv"),
         ("d", start_prox_correlations, ".csv"),
         ("e", start_prox_predictions, ".csv"),
-        ("f", start_prox_clustering, ".csv"),
+        ("f", start_prox_comparison, ".csv"),
+        ("g", start_prox_clustering, ".csv"),
     ],
-    "Fig7": [
+    "Fig5": [
         ("b", reinit_boxplot, ".csv"),
         ("c", reinit_intercistronic, ".csv"),
         ("d", reinit_kozak, ".csv"),
@@ -144,11 +143,11 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("h", context_hexamers, ".csv"),
         ("i", context_ptc_position, ".csv"),
     ],
-    "Fig8": [
+    "Fig6": [
         ("a", gnomad_prediction_distributions, ".csv"),
         ("b", gnomad_nmd_pie_charts, ".xlsx"),
         ("c", gnomad_nmd_bar_chart, ".xlsx"),
-        ("d", gnomad_rarity_and_constrain, ".csv"),
+        ("d", gnomad_rarity_and_constrain, ".xlsx"),
         ("e", gnomad_disease_genes, ".csv"),
         ("f", gnomad_disease_gene_enrichment, ".csv"),
         ("g", TCGA_TSG_OG, ".csv"),
@@ -158,15 +157,19 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("", preprocessing_stats, ".xlsx"),
     ],
     "FigS3": [
-        ("", NMDeff_distributions, ".xlsx"),
+        ("a", NMDeff_distributions, ".xlsx"),
+        ("b", splicing_confounding, ".xlsx"),
+        ("c", expression_nmd_efficiency, ".csv"),
     ],
     "FigS4": [
-        ("", hyperparameter_sweep, ".csv"),
+        ("a", hyperparameter_sweep, ".csv"),
+        ("b", indel_sensitivity, ".xlsx"),
     ],
     "FigS5": [
-        ("a", DMS_interreplicate_correlations_all, ".xlsx"),
-        ("b", DMS_interreplicate_correlations_filtered, ".xlsx"),
-        ("c", DMS_stop_codon_levels, ".xlsx"),
+        ("a", DMS_interreplicate_correlations, ".xlsx"),
+        ("b", DMS_interreplicate_correlations_all, ".xlsx"),
+        ("c", DMS_interreplicate_correlations_filtered, ".xlsx"),
+        ("d", DMS_stop_codon_levels, ".xlsx"),
     ],
     "FigS6": [
         ("", DMS_PE_raw, ".csv"),
@@ -192,23 +195,20 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
     "FigS13": [
         ("", SP_all_NMDeff_Norm, ".csv"),
     ],
+    "FigS14": [
+        ("", start_prox_genome_wide_clusters, ".xlsx"),
+    ],
     "FigS15": [
         ("a", SPreinit_raw_non_aug, ".csv"),
         ("b", SPreinit_raw_aug, ".csv"),
         ("c", SPreinit_downstream_trinuc, ".csv"),
         ("d", DMS_spliceai_scores, ".csv"),
     ],
-    "supplementary": [
-        #("hyperparameter_sweep", hyperparameter_sweep, ".csv"),
-        #("long_exon_DMS_PTC_comparison_full", long_exon_DMS_PTC_comparison_full, ".xlsx"),
-        #("top_long_exons", top_long_exons, ".xlsx"),
-        #("cancer_gene_selection_scores", cancer_gene_selection_scores, ".csv"),
-        #("penultimate_exon_genome_wide", penultimate_exon_genome_wide, ".xlsx"),
-        #("SPreinit_ptc_curves", SPreinit_ptc_curves, ".csv"),
-        #("SPreinit_ptc_curves_aug", SPreinit_ptc_curves_aug, ".csv"),
-        #("context_downstream_trinuc", context_downstream_trinuc, ".csv"),
-        #("gnomad_logodds_correlation", gnomad_logodds_correlation, ".csv"),
-        #("DMS_interreplicate_correlations_full", DMS_interreplicate_correlations_full, ".xlsx"),
+    "FigS16": [
+        ("", gnomad_rule_ai_disagreements, ".xlsx"),
+    ],
+    "FigS17": [
+        ("", gnomad_inheritance_analysis, ".xlsx"),
     ],
 }
 
@@ -378,7 +378,7 @@ def gen_fig6(
 def gen_fig7(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig7 (Selection) panels."""
+    """Generate all Fig7 (Local sequence context) panels."""
     generate_figs(fig="Fig7", regenerate=regenerate)
 
 
@@ -386,7 +386,7 @@ def gen_fig7(
 def gen_fig8(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig8 (Local sequence context) panels."""
+    """Generate all Fig8 (Selection) panels."""
     generate_figs(fig="Fig8", regenerate=regenerate)
 
 @app.command(name="all")
@@ -402,14 +402,9 @@ def gen_supplementary(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
     """Generate all supplementary figures."""
-    generate_figs(fig="FigS2", regenerate=regenerate)
-    generate_figs(fig="FigS3", regenerate=regenerate)
-    generate_figs(fig="FigS4", regenerate=regenerate)
-    generate_figs(fig="FigS5", regenerate=regenerate)
-    generate_figs(fig="FigS7", regenerate=regenerate)
-    generate_figs(fig="FigS12", regenerate=regenerate)
-    generate_figs(fig="FigS13", regenerate=regenerate)
-    generate_figs(fig="supplementary", regenerate=regenerate)
+    for figure_number in FIGURE_REGISTRY:
+        if figure_number.startswith("FigS"):
+            generate_figs(fig=figure_number, regenerate=regenerate)
 
 
 @app.command(name="sp-supplementary-table")

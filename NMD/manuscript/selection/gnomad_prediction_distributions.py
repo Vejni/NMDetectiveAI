@@ -1,17 +1,18 @@
 """
-Figure 7a: Distribution of NMDetectiveAI predictions on rare gnomAD variants.
+Figure 8a: Distribution of NMDetectiveAI predictions on rare gnomAD variants.
 Shows 3-component Gaussian mixture model fit for rare stop-gain variants.
 """
 
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-from pathlib import Path
 from loguru import logger
-from sklearn.mixture import GaussianMixture
 
+from NMD.analysis.gnomad_classification import (
+    gmm_parameter_table,
+    load_classified_rare_ptcs,
+)
 from NMD.config import (
-    PROCESSED_DATA_DIR,
     FIGURES_DIR,
     TABLES_DIR,
     COLOURS
@@ -32,88 +33,33 @@ def load_and_prepare_data():
     Returns:
         Dictionary with data for rare variants
     """
-    data = {}
-    
-    for var_type in ['rare']:
-        # Load predictions
-        file_path = (
-            PROCESSED_DATA_DIR 
-            / "gnomad_v4.1" 
-            / f"annotated_{var_type}" 
-            / f"gnomad.v4.1.all_chromosomes.{var_type}_stopgain_snv.mane.annotated_with_predictions.tsv"
-        )
-        
-        if not file_path.exists():
-            raise FileNotFoundError(f"File not found: {file_path}")
-        
-        logger.info(f"Loading {var_type} variant predictions from {file_path}")
-        df = pd.read_csv(file_path, sep='\t')
-        
-        # Filter for successfully processed predictions
-        df_filtered = df[df['NMDetectiveAI_status'] == 'processed'].copy()
-        predictions = df_filtered['NMDetectiveAI_prediction'].values
-        
-        # Fit 3-component GMM
-        logger.info(f"Fitting 3-component GMM for {var_type} variants...")
-        predictions_2d = predictions.reshape(-1, 1)
-        gmm = GaussianMixture(n_components=3, random_state=42, covariance_type='full')
-        gmm.fit(predictions_2d)
-        
-        # Get component parameters
-        means = gmm.means_.flatten()
-        vars = gmm.covariances_.flatten()
-        weights = gmm.weights_
-        idx_sorted = np.argsort(means)
-        
-        mu1, mu2, mu3 = means[idx_sorted]
-        var1, var2, var3 = vars[idx_sorted]
-        w1, w2, w3 = weights[idx_sorted]
-        
-        # Calculate thresholds
-        from scipy.optimize import brentq
-        from scipy import stats
-        
-        def diff_gaussians_12(x):
-            g1 = w1 * stats.norm.pdf(x, mu1, np.sqrt(var1))
-            g2 = w2 * stats.norm.pdf(x, mu2, np.sqrt(var2))
-            return g1 - g2
-        
-        def diff_gaussians_23(x):
-            g2 = w2 * stats.norm.pdf(x, mu2, np.sqrt(var2))
-            g3 = w3 * stats.norm.pdf(x, mu3, np.sqrt(var3))
-            return g2 - g3
-        
-        try:
-            threshold1 = brentq(diff_gaussians_12, mu1, mu2)
-        except ValueError:
-            threshold1 = (mu1 + mu2) / 2
-        
-        try:
-            threshold2 = brentq(diff_gaussians_23, mu2, mu3)
-        except ValueError:
-            threshold2 = (mu2 + mu3) / 2
-        
-        # Classify predictions
-        pred_class = np.zeros(len(predictions), dtype=int)
-        pred_class[predictions >= threshold1] = 1
-        pred_class[predictions >= threshold2] = 2
-        
-        data[var_type] = {
+    variants, classification, exclusion_summary = load_classified_rare_ptcs()
+    predictions = variants['NMDetectiveAI_prediction'].to_numpy()
+    pred_class = variants['ai_category'].map(
+        {'Evading': 0, 'Intermediate': 1, 'Triggering': 2}
+    ).to_numpy()
+
+    logger.info(f"Rare eligible variants: {len(predictions)} samples")
+    logger.info(
+        f"  Thresholds: {classification.thresholds[0]:.3f}, "
+        f"{classification.thresholds[1]:.3f}"
+    )
+
+    return {
+        'rare': {
             'predictions': predictions,
-            'gmm': gmm,
-            'thresholds': (threshold1, threshold2),
+            'gmm': classification.model,
+            'thresholds': classification.thresholds,
             'components': {
-                'means': (mu1, mu2, mu3),
-                'stds': (np.sqrt(var1), np.sqrt(var2), np.sqrt(var3)),
-                'weights': (w1, w2, w3)
+                'means': classification.means,
+                'stds': classification.standard_deviations,
+                'weights': classification.weights,
             },
-            'pred_class': pred_class
-        }
-        
-        logger.info(f"{var_type.capitalize()} variants: {len(predictions)} samples")
-        logger.info(f"  Threshold 1: {threshold1:.3f}, Threshold 2: {threshold2:.3f}")
-    
-    return data
+            'pred_class': pred_class,
+            'parameters': gmm_parameter_table(classification),
+        },
+        'exclusion_summary': exclusion_summary,
+    }
 
 
 def save_source_data(data, output_file):
@@ -158,12 +104,9 @@ def save_source_data(data, output_file):
         })
         
         # Component parameters
-        comp_df = pd.DataFrame({
-            'component': ['NMD-evading', 'Intermediate', 'NMD-triggering'],
-            'mean': [mu1, mu2, mu3],
-            'std': [std1, std2, std3],
-            'weight': [w1, w2, w3]
-        })
+        comp_df = var_data['parameters'].rename(
+            columns={'standard_deviation': 'std'}
+        )
         
         thresh_df = pd.DataFrame({
             'threshold': ['evading/intermediate', 'intermediate/triggering'],
@@ -192,6 +135,10 @@ def save_source_data(data, output_file):
         # Thresholds section
         result_data.append(pd.DataFrame({'section': ['THRESHOLDS']}))
         result_data.append(thresh_df)
+
+        result_data.append(pd.DataFrame())
+        result_data.append(pd.DataFrame({'section': ['TRANSCRIPT_ELIGIBILITY']}))
+        result_data.append(data['exclusion_summary'])
         
         final_df = pd.concat(result_data, ignore_index=True)
         final_df.to_csv(output_file, index=False)
@@ -267,8 +214,13 @@ def create_figure(data):
         ax.legend(fontsize=FONT_SIZES['legend'], frameon=True, loc='lower center', ncol=2, bbox_to_anchor=(0.5, -0.45))
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
+
+    ax.set_title(
+        'Distribution of NMDetective-AI predictions\nfor rare gnomAD PTC variants',
+        fontsize=FONT_SIZES['panel_label'],
+        fontweight='bold',
+    )
     
-    plt.title("Distribution of NMDetective-AI predictions\nfor rare gnomAD PTC variants", fontsize=FONT_SIZES['panel_label'], fontweight='bold')
     plt.tight_layout()
     
     # Adjust subplot parameters to make room for the legend below
@@ -282,14 +234,14 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = True,
 ):
-    """Generate Fig7a: rare gnomAD variant prediction distribution.
+    """Generate Fig8a: rare gnomAD variant prediction distribution.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
         regenerate: If False and source data exists, skip processing.
     """
-    logger.info("Generating Fig7a: gnomAD rare variant prediction distributions")
+    logger.info("Generating Fig8a: gnomAD rare variant prediction distributions")
     
     from NMD.manuscript.output import get_paths
     
@@ -334,7 +286,7 @@ def main(
     logger.info(f"Figure saved to {figure_png_path}")
     plt.close(fig)
     
-    logger.success("Figure 7a generation complete!")
+    logger.success("Figure 8a generation complete!")
 
 
 
