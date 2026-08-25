@@ -16,7 +16,7 @@ class DatasetConfig:
         "remove_from_germline"
     )
 
-    # ===== Expression & CV Filtering (somatic only) =====
+    # ===== Expression Filtering (somatic only) =====
     apply_expression_filter: bool = True
     min_tpm_train: float = 1.0  # Min TPM for training chromosomes
     max_cv_train: float = 1  # Max coefficient of variation for training chromosomes
@@ -31,12 +31,7 @@ class DatasetConfig:
     apply_vaf_filter: bool = True
     min_vaf: float = 0.0
     max_vaf: float = 0.001
-    # If True, VAF==0 (singleton) rows are retained instead of dropped by the min_vaf bound.
-    # Default (False) preserves original pipeline behaviour. Set True for the R1#5 sensitivity
-    # analysis that checks performance when singletons are kept in the germline test set.
-    retain_singletons: bool = False
-    # R2#4: the VAF filter above was historically only applied to germline TCGA, not GTEx.
-    # Set True to also apply it to the GTEx cohort for consistency.
+    retain_singletons: bool = True
     apply_vaf_filter_to_gtex: bool = True
 
     # ===== Cancer Gene Exclusion (somatic only, R1#1) =====
@@ -44,7 +39,7 @@ class DatasetConfig:
     # clonal-selection effects on cancer genes don't leak into the "canonical NMD rule"
     # training signal. Reuses the existing cancer_genes.csv + Ensembl gene/symbol map already
     # used for the selection analyses (see NMD/manuscript/selection/TCGA_TSG_OG.py).
-    exclude_cancer_genes: bool = False
+    exclude_cancer_genes: bool = True
     cancer_gene_list_file: Path = RAW_ANNOTATIONS_DIR / "cancer_genes.csv"
     gene_symbol_map_file: Path = RAW_ANNOTATIONS_DIR / "ensembl_v88_gene_transcript_genesymbol.txt"
     # cancer_genes.csv's `cancer_gene` column categorizes genes into: "common mutational cancer
@@ -59,12 +54,12 @@ class DatasetConfig:
     # ===== Chromosome X Exclusion (R2#6) =====
     # ASE on chrX is confounded by hemizygosity (males) / skewed X-inactivation (females),
     # which manifests as spurious monoallelic expression unrelated to NMD.
-    exclude_chrX: bool = False
+    exclude_chrX: bool = True
 
     # ===== Tumor purity / ploidy correction (somatic only, R2#3 / R3) =====
     # Joins per-sample ABSOLUTE purity/ploidy calls (keyed on the 12-char TCGA patient barcode)
     # and exposes them as "purity"/"ploidy" columns usable in `regression_predictors` below.
-    apply_purity_ploidy_join: bool = False
+    apply_purity_ploidy_join: bool = True
     purity_ploidy_file: Optional[Path] = Path(
         "/g/strcombio/fsupek_cancer1/gpalou/TCGA_purity/TCGA_purity.txt"
     )
@@ -142,21 +137,6 @@ class DatasetConfig:
     )
     apply_length_filter_to_germline: bool = False  # If True, applies same logic as somatic
 
-    # ===== Cross-Validation Mode (R1#1) =====
-    # When True, disables preprocessing steps that hardcode the single VAL_CHRS holdout
-    # (chr1/chr17) so the resulting dataset is safe to use with arbitrary chromosome-based
-    # k-fold CV splits chosen at training time instead of baked in at preprocessing time.
-    # Concretely: skips `apply_strict_val_expression_filter` (the VAL_CHRS-only strict
-    # expression/CV tier) - callers should also set `apply_length_filter_to_val_chrs=True` so
-    # the transcript-length filter is applied uniformly rather than exempting VAL_CHRS.
-    cv_mode: bool = False
-
-    # ===== Run-local artifacts =====
-    # Optional experiment directory. When supplied, preprocessing copies its configuration,
-    # attrition table, and diagnostic figures here in addition to the legacy reports/ paths.
-    # This keeps every model run self-contained and reproducible.
-    run_output_dir: Optional[Path] = None
-
     def save_to_file(self, output_path: Path):
         """Save configuration parameters to a text file in training_parameters.txt format."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +147,7 @@ class DatasetConfig:
             f.write("=== Somatic Overlap Removal ===\n")
             f.write(f"somatic_overlap_removal: {self.somatic_overlap_removal}\n\n")
 
-            f.write("=== Expression & CV Filtering (somatic only) ===\n")
+            f.write("=== Expression Filtering (somatic only) ===\n")
             f.write(f"apply_expression_filter: {self.apply_expression_filter}\n")
             f.write(f"min_tpm_train: {self.min_tpm_train}\n")
             f.write(f"max_cv_train: {self.max_cv_train}\n")
@@ -238,5 +218,4 @@ class DatasetConfig:
             f.write(f"apply_length_filter_to_val_chrs: {self.apply_length_filter_to_val_chrs}\n")
             f.write(f"apply_length_filter_to_germline: {self.apply_length_filter_to_germline}\n\n")
 
-            f.write("=== Cross-Validation Mode ===\n")
-            f.write(f"cv_mode: {self.cv_mode}\n")
+__all__ = ["DatasetConfig"]

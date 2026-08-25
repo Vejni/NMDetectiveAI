@@ -1,5 +1,3 @@
-from time import time
-
 import pandas as pd
 import numpy as np
 import torch
@@ -12,10 +10,6 @@ import torch.nn as nn
 import torch.optim as optim
 from pathlib import Path
 import re
-import subprocess
-import urllib.request
-import shutil
-import tempfile
 from typing import Optional
 
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI

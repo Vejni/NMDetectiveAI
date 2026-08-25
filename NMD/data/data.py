@@ -6,14 +6,12 @@ import pandas as pd
 import numpy as np
 import pickle
 import typer
-import shutil
 from NMD.config import (
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
     INTERIM_DATA_DIR,
     FIGURES_DIR,
     TABLES_DIR,
-    OUT_DIR,
 )
 from NMD.data.transcripts import (
     get_UTR_sequences,
@@ -324,10 +322,8 @@ def process_PTC_dataset_with_config(
         df, TABLES_DIR / "data" / "PTC" / f"{file_stem}_after_initial_filters.csv"
     )
 
-    # ===== STEP 4b: Strict expression/CV filtering on val chrs (somatic only) =====
-    # Skipped in cv_mode since the strict tier hardcodes the single VAL_CHRS holdout, which is
-    # incompatible with arbitrary chromosome-based k-fold CV splits chosen at training time.
-    if config.apply_expression_filter and var_type == "somatic" and not config.cv_mode:
+    # ===== STEP 4b: Strict expression filtering on validation chromosomes (somatic only) =====
+    if config.apply_expression_filter and var_type == "somatic":
         df = apply_strict_val_expression_filter(df, config)
         preprocessing_stats.append(
             _calculate_preprocessing_stats(df, "Expression/CV Filtered (strict val chrs)")
@@ -420,20 +416,6 @@ def process_PTC_dataset_with_config(
     preprocessing_plot_path = plot_output_dir / f"{file_stem}_preprocessing_steps.png"
     plot_preprocessing_steps(preprocessing_df, preprocessing_plot_path)
 
-    # Keep an experiment-local copy of every preprocessing artifact so the training output is
-    # self-contained. The legacy reports/ copies remain for manuscript-facing inspection.
-    if config.run_output_dir is not None:
-        run_preprocessing_dir = Path(config.run_output_dir) / "preprocessing"
-        run_preprocessing_dir.mkdir(parents=True, exist_ok=True)
-        for artifact_path in [
-            preprocessing_table_path,
-            preprocessing_plot_path,
-            plot_output_dir / f"{file_stem}_nmd_distributions.png",
-            plot_output_dir / f"{file_stem}_nmd_distributions_norm.png",
-        ]:
-            if artifact_path.exists():
-                shutil.copy2(artifact_path, run_preprocessing_dir / artifact_path.name)
-
     # ===== Summary statistics =====
     logger.info(f"Number of stopgain variants: {len(df[df['stopgain'] == 'nonsense'])}")
     logger.info(f"Number of frameshift variants: {len(df[df['stopgain'] != 'nonsense'])}")
@@ -487,9 +469,6 @@ def process_PTC_dataset_with_config(
     # ===== Save preprocessing configuration =====
     config_output_path = Path(f"{output_path}_preprocessing_config.txt")
     config.save_to_file(config_output_path)
-    if config.run_output_dir is not None:
-        run_preprocessing_dir = Path(config.run_output_dir) / "preprocessing"
-        shutil.copy2(config_output_path, run_preprocessing_dir / config_output_path.name)
     logger.info(f"Saved preprocessing configuration to {config_output_path}")
 
     logger.info(f"Preprocessing complete. Saved to {output_path}")
@@ -513,213 +492,6 @@ def all():
     process_PTC_dataset_with_config(Path("somatic_TCGA.txt"))
     process_PTC_dataset_with_config(Path("germline_TCGA.txt"))
     process_PTC_dataset_with_config(Path("GTEx.txt"))
-
-
-from NMD.data.experiment_configs import (
-    EXPERIMENT_SPECS,
-    FINAL_MODEL_SPECS,
-    HISTORICAL_HOLDOUT_CHRS,
-    PHASE1_EXPERIMENTS,
-    PHASE1_EXPERIMENT_SPECS,
-    PHASE2_EXPERIMENT_SPECS,
-    PHASE3_EXPERIMENTS,
-    PHASE3_EXPERIMENT_SPECS,
-    cv_dataset_config,
-)
-
-
-@app.command()
-def list_cv_experiment_presets():
-    """Print all named Phase 1/2/3/final experiment specifications."""
-    for phase, specs in [
-        ("Phase 1", PHASE1_EXPERIMENT_SPECS),
-        ("Phase 2", PHASE2_EXPERIMENT_SPECS),
-        ("Phase 3", PHASE3_EXPERIMENT_SPECS),
-        ("Final", FINAL_MODEL_SPECS),
-    ]:
-        logger.info(f"=== {phase} ===")
-        for name, spec in specs.items():
-            logger.info(
-                f"{name}: germline_training={spec['include_germline_training']}; "
-                f"overrides={spec['overrides'] or '(none)'}; {spec['description']}"
-            )
-
-
-@app.command()
-def build_final_datasets():
-    """Regenerate the three main PTC datasets with the final no-TPM configuration."""
-    experiment_name = "phase3_profile_aware_no_tpm_chr1_chr17"
-    overrides = dict(EXPERIMENT_SPECS[experiment_name]["overrides"])
-    for input_file, output_name in [
-        ("somatic_TCGA.txt", "somatic_TCGA"),
-        ("germline_TCGA.txt", "germline_TCGA"),
-        ("GTEx.txt", "GTEx"),
-    ]:
-        process_PTC_dataset_with_config(
-            Path(input_file),
-            output_name,
-            DatasetConfig(**overrides),
-        )
-
-
-@app.command()
-def build_common_driver_evaluation_dataset():
-    """Build final-filtered somatic common drivers for evaluation only.
-
-    This dataset preserves all final preprocessing choices but retains common
-    mutational cancer drivers that were excluded from somatic model training.
-    """
-    experiment_name = "phase3_profile_aware_no_tpm_chr1_chr17"
-    overrides = dict(EXPERIMENT_SPECS[experiment_name]["overrides"])
-    overrides["exclude_cancer_genes"] = False
-    process_PTC_dataset_with_config(
-        Path("somatic_TCGA.txt"),
-        "somatic_TCGA_common_driver_eval",
-        DatasetConfig(**overrides),
-    )
-
-
-def _build_phase1_experiment_impl(experiment_name: str) -> dict:
-    """
-    Build one Phase 1 CV experiment end-to-end. Somatic TCGA is always processed as (or into)
-    the training set. germline_TCGA and GTEx are processed as fully held-out evaluation sets,
-    UNLESS `experiment_name` is in CV_EXPERIMENTS_WITH_GERMLINE_TRAINING, in which case germline
-    TCGA is instead combined into the training set (and only GTEx remains a separate held-out
-    eval set; germline performance is then read off each fold's own held-out rows, tagged by the
-    `source` column).
-
-    Returns a small dict describing the resulting dataset names (mostly for logging/debugging;
-    `train_ptc_cv` re-derives the same names from `experiment_name` directly).
-    """
-    if experiment_name not in EXPERIMENT_SPECS:
-        raise ValueError(
-            f"Unknown experiment_name '{experiment_name}'. Available: {list(EXPERIMENT_SPECS)}"
-        )
-
-    spec = EXPERIMENT_SPECS[experiment_name]
-    overrides = dict(spec["overrides"])
-    include_germline_training = spec["include_germline_training"]
-    representative_chromosome_cv = spec.get("representative_chromosome_cv", False)
-    cv_safe_preprocessing = spec.get("cv_safe_preprocessing", False)
-
-    somatic_name = f"somatic_TCGA_cv_{experiment_name}"
-    germline_name = f"germline_TCGA_cv_{experiment_name}"
-    gtex_name = f"GTEx_cv_{experiment_name}"
-
-    run_output_dir = OUT_DIR / "PTC" / f"CV5fold_{experiment_name}"
-    if representative_chromosome_cv or cv_safe_preprocessing:
-        somatic_config = cv_dataset_config(**overrides, run_output_dir=run_output_dir)
-    else:
-        # Phase 2/3 reproduce the original train/validation configuration: the historical
-        # chr1+chr17-specific strict expression filter and validation-chromosome handling remain
-        # active. Only Phase 1 needs cv_mode because it evaluates alternative chromosome groups.
-        somatic_config = DatasetConfig(**overrides, run_output_dir=run_output_dir)
-    process_PTC_dataset_with_config(Path("somatic_TCGA.txt"), somatic_name, somatic_config)
-
-    if include_germline_training:
-        # Trained on with the same settings as somatic, minus cancer-gene exclusion (germline
-        # variants aren't under clonal/cancer selection the way somatic ones are).
-        germline_overrides = {k: v for k, v in overrides.items() if k != "exclude_cancer_genes"}
-        if representative_chromosome_cv or cv_safe_preprocessing:
-            germline_config = cv_dataset_config(
-                **germline_overrides, run_output_dir=run_output_dir
-            )
-        else:
-            germline_config = DatasetConfig(**germline_overrides, run_output_dir=run_output_dir)
-    else:
-        # Eval-only: apply only settings meaningful for a held-out eval set. Deliberately keep
-        # chrX in (so it can be stratified in eval) and skip cv_mode/length-filter/cancer-gene/
-        # purity-ploidy, which are training-set-specific concerns.
-        eval_keys = {
-            "retain_singletons",
-            "apply_pangolin_splice_filter",
-            "pangolin_score_threshold",
-            "apply_mappability_filter",
-        }
-        germline_overrides = {k: v for k, v in overrides.items() if k in eval_keys}
-        germline_config = DatasetConfig(**germline_overrides, run_output_dir=run_output_dir)
-    process_PTC_dataset_with_config(Path("germline_TCGA.txt"), germline_name, germline_config)
-
-    gtex_eval_keys = {
-        "retain_singletons",
-        "apply_vaf_filter_to_gtex",
-        "apply_pangolin_splice_filter",
-        "pangolin_score_threshold",
-        "apply_mappability_filter",
-        "regression_predictors",
-        "regression_expression_transform",
-        "regression_preserve_target_mean",
-    }
-    gtex_overrides = {k: v for k, v in overrides.items() if k in gtex_eval_keys}
-    gtex_config = DatasetConfig(**gtex_overrides, run_output_dir=run_output_dir)
-    process_PTC_dataset_with_config(Path("GTEx.txt"), gtex_name, gtex_config)
-
-    training_dataset_name = somatic_name
-    if include_germline_training:
-        combined_name = f"combined_train_soma_germline_{experiment_name}"
-        somatic_path = PROCESSED_DATA_DIR / "PTC" / somatic_name
-        germline_path = PROCESSED_DATA_DIR / "PTC" / germline_name
-        combined_path = PROCESSED_DATA_DIR / "PTC" / combined_name
-
-        somatic_df = pd.read_csv(f"{somatic_path}.csv")
-        somatic_df["source"] = "somatic"
-        germline_df = pd.read_csv(f"{germline_path}.csv")
-        germline_df["source"] = "germline"
-
-        with open(f"{somatic_path}.pkl", "rb") as f:
-            somatic_seqs = pickle.load(f)
-        with open(f"{germline_path}.pkl", "rb") as f:
-            germline_seqs = pickle.load(f)
-
-        combined_df = pd.concat([somatic_df, germline_df], ignore_index=True)
-        combined_seqs = list(somatic_seqs) + list(germline_seqs)
-        assert len(combined_df) == len(
-            combined_seqs
-        ), f"Row/sequence count mismatch after concatenation: {len(combined_df)} vs {len(combined_seqs)}"
-
-        combined_df.to_csv(f"{combined_path}.csv", index=False)
-        with open(f"{combined_path}.pkl", "wb") as f:
-            pickle.dump(combined_seqs, f)
-
-        logger.success(
-            f"[{experiment_name}] combined training set: {len(somatic_df)} somatic + "
-            f"{len(germline_df)} germline = {len(combined_df)} rows -> {combined_path}.csv/.pkl"
-        )
-        training_dataset_name = combined_name
-        logger.info(f"[{experiment_name}] GTEx held out purely for evaluation -> {gtex_name}")
-    else:
-        logger.info(
-            f"[{experiment_name}] training on somatic only ({somatic_name}); germline_TCGA "
-            f"({germline_name}) and GTEx ({gtex_name}) held out purely for evaluation"
-        )
-
-    return {
-        "training_dataset_name": training_dataset_name,
-        "germline_eval_dataset_name": germline_name,
-        "gtex_eval_dataset_name": gtex_name,
-        "germline_in_training": include_germline_training,
-    }
-
-
-@app.command()
-def build_cv_experiment(experiment_name: str = "baseline"):
-    """
-    Build one named Phase 1/2/3/final CV experiment end-to-end (run
-    `list-cv-experiment-presets` for the full list). Produces uniquely-named outputs so multiple
-    experiments never collide:
-        PROCESSED_DATA_DIR/PTC/somatic_TCGA_cv_<experiment_name>.{csv,pkl}
-        PROCESSED_DATA_DIR/PTC/germline_TCGA_cv_<experiment_name>.{csv,pkl}
-        PROCESSED_DATA_DIR/PTC/GTEx_cv_<experiment_name>.{csv,pkl}
-        PROCESSED_DATA_DIR/PTC/combined_train_soma_germline_<experiment_name>.{csv,pkl}
-            (only for experiment_name="add_germline_training")
-
-    Follow up with:
-        python main.py train train-ptc-cv --experiment-name <experiment_name>
-    which auto-derives the matching dataset names and keeps model/plot/prediction outputs in
-    their own OUT_DIR/PTC/CV5fold_<experiment_name>/ subdirectory, with per-fold wandb runs
-    named PTC_CV5fold_<experiment_name>_foldN.
-    """
-    _build_phase1_experiment_impl(experiment_name)
 
 
 if __name__ == "__main__":
