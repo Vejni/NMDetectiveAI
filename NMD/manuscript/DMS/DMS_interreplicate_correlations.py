@@ -28,26 +28,40 @@ DMS_DIR = RAW_DATA_DIR / "DMS"
 
 # Dataset configuration: (filename, title, fitness columns)
 DATASETS = {
+    'atp7a_50nt': {
+        'file': 'ATP7A_50nts.csv',
+        'title': 'Penultimate exon DMS\nexperiment (ATP7A)',
+        'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr'],
+        'count_cols': ['count_e1_s1', 'count_e2_s1'],
+        'position': (0, 0)
+    },
     'brca1_50nt': {
         'file': 'brca1_50ntss.csv',
         'title': 'Penultimate exon DMS\nexperiment (BRCA1)',
         'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
         'count_cols': ['count_e1_s1', 'count_e2_s1', 'count_e3_s1'],
-        'position': (0, 0)
-    },
-    'long_exon': {
-        'file': 'ONT_tbl.csv',
-        'title': 'Long exon DMS\nexperiment (BRCA1)',
-        'fitness_cols': ['fitness_r1', 'fitness_r2', 'fitness_r3'],
-        'count_cols': None,
         'position': (0, 1)
+    },
+    'brca1_start_proximal': {
+        'file': 'BRCA1_SPR.csv',
+        'title': 'Start proximal DMS\nexperiment (BRCA1)',
+        'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
+        'count_cols': ['count_e1_s1', 'count_e2_s1', 'count_e3_s1'],
+        'position': (0, 2)
     },
     'genes_139': {
         'file': 'genes_139.csv',
         'title': 'Start proximal DMS\nexperiment (103 quality genes)',
         'fitness_cols': ['fitness1_uncorr', 'fitness2_uncorr', 'fitness3_uncorr'],
         'count_cols': ['count_e1_s1', 'count_e2_s1', 'count_e3_s1'],
-        'position': (0, 2)
+        'position': (0, 3)
+    },
+    'long_exon': {
+        'file': 'ONT_tbl.csv',
+        'title': 'Long exon DMS\nexperiment (BRCA1)',
+        'fitness_cols': ['fitness_r1', 'fitness_r2', 'fitness_r3'],
+        'count_cols': None,
+        'position': (0, 4)
     }
 }
 
@@ -192,7 +206,7 @@ def plot_interreplicate_grid(full_grid: bool = False):
     fig, axes = plt.subplots(
         n_pairs,
         len(DATASETS),
-        figsize=(7.5, 2.7 if not full_grid else 7.5),
+        figsize=(17.5, 2.9 if not full_grid else 8.0),
         sharex='col',
         sharey='col',
         squeeze=False,
@@ -331,7 +345,7 @@ def main(
         fig, axes = plt.subplots(
             n_pairs,
             len(DATASETS),
-            figsize=(7.5, 2.7 if not full_grid else 7.5),
+            figsize=(17.5, 2.9 if not full_grid else 8.0),
             sharex='col',
             sharey='col',
             squeeze=False,

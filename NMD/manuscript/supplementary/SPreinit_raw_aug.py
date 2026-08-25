@@ -28,12 +28,12 @@ def process_data():
 
 
 def save_source_data(data, source_path):
-    """Save raw DMS measurements and DiMSum errors for FigS15b."""
+    """Save raw DMS measurements and DiMSum errors for FigS14b."""
     data.to_csv(source_path, index=False)
 
 
 def load_source_data(source_path):
-    """Load FigS15b source data."""
+    """Load FigS14b source data."""
     return pd.read_csv(source_path)
 
 
@@ -65,7 +65,7 @@ def plot_from_table(data):
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS15b through the manuscript figure API."""
+    """Generate FigS14b through the manuscript figure API."""
     paths = get_paths(SCRIPT_NAME, figure_label, figure_number, ".csv")
     if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
         data = load_source_data(paths.source_data)

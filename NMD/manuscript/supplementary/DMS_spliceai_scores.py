@@ -26,12 +26,12 @@ def process_data():
 
 
 def save_source_data(data, source_path):
-    """Save the SpliceAI observations plotted in FigS15d."""
+    """Save the SpliceAI observations plotted in FigS14d."""
     data.to_csv(source_path, index=False)
 
 
 def load_source_data(source_path):
-    """Load FigS15d source data."""
+    """Load FigS14d source data."""
     return pd.read_csv(source_path)
 
 
@@ -39,6 +39,7 @@ def plot_from_table(data):
     """Plot SpliceAI scores by RNA degradation status and splice-site type."""
     figure, axis = plt.subplots(figsize=(5, 4))
     degradation_order = ("No", "Yes")
+    degradation_labels = ("NMD-evading", "NMD-triggering")
     box_data = []
     positions = []
     colors = []
@@ -81,8 +82,8 @@ def plot_from_table(data):
         frameon=False,
     )
     axis.set_xticks(range(len(degradation_order)))
-    axis.set_xticklabels(degradation_order)
-    axis.set_xlabel("Transcript degradation")
+    axis.set_xticklabels(degradation_labels)
+    axis.set_xlabel("Minigenes")
     axis.set_ylabel("SpliceAI score")
     axis.set_ylim(0, 0.6)
     axis.spines["top"].set_visible(False)
@@ -92,7 +93,7 @@ def plot_from_table(data):
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS15d through the manuscript figure API."""
+    """Generate FigS14d through the manuscript figure API."""
     paths = get_paths(SCRIPT_NAME, figure_label, figure_number, ".csv")
     if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
         data = load_source_data(paths.source_data)

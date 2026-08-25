@@ -241,7 +241,7 @@ def process_data(source_data_path=None, regenerate=True):
 
 def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
     """Plot AI-category composition for rare and common PTCs within LOEUF strata."""
-    fig, ax = plt.subplots(figsize=(9, 8))
+    fig, ax = plt.subplots(figsize=(7, 15))
     x_positions = np.array([0, 1, 2.7, 3.7])
     bar_width = 0.72
     bottom = np.zeros(len(GROUP_ORDER))
@@ -287,7 +287,7 @@ def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
                     f"{value:.1f}%",
                     ha="center",
                     va="center",
-                    fontsize=11,
+                    fontsize=14,
                     color="white" if category == "Triggering" else "black",
                 )
         bottom += values
@@ -299,10 +299,10 @@ def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
         ax.text(
             (x_left + x_right) / 2,
             105,
-            f"OR={test['odds_ratio']:.2f}, p={test['p_value']:.2g}",
+            f"OR={test['odds_ratio']:.2f}\np={test['p_value']:.2g}",
             ha="center",
             va="bottom",
-            fontsize=10,
+            fontsize=12,
             color=COLORS["Triggering"],
         )
 
@@ -311,23 +311,29 @@ def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
         for (_, frequency), total in zip(GROUP_ORDER, totals)
     ]
     ax.set_xticks(x_positions)
-    ax.set_xticklabels(labels, fontsize=12)
-    ax.text(0.5, -0.14, "More constrained\n(LOEUF 0-1)", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
-    ax.text(3.2, -0.14, "Less constrained\n(LOEUF 2-9)", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
+    ax.set_xticklabels(labels, fontsize=12, rotation=90, ha="center", va="top")
+    ax.text(0.5, -0.13, "More constrained\nLOEUF 0-1", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
+    ax.text(3.2, -0.13, "Less constrained\nLOEUF 2-9", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
     ax.axvline(1.85, color="#777777", linewidth=1, linestyle="--")
-    ax.set_ylabel("NMDetective-AI classification (%)", fontsize=14, fontweight="bold")
+    ax.set_ylabel("NMDetective-AI classification (%)", fontsize=17, fontweight="bold")
     ax.set_ylim(0, 114)
     ax.set_title(
-        "NMD selection by variant frequency and gene constraint",
-        fontsize=16,
+        "NMD selection by variant frequency\nand gene constraint",
+        fontsize=19,
         fontweight="bold",
-        y=1.05,
+        y=1.07,
     )
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.05), ncol=3, frameon=True, fontsize=11)
+    ax.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.015),
+        ncol=3,
+        frameon=True,
+        fontsize=11,
+    )
     ax.grid(axis="y", alpha=0.25)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0.02, 1, 0.98))
     return fig
 
 

@@ -45,7 +45,7 @@ PE_WINDOW_START = -199  # Start of window (nt from junction)
 PE_WINDOW_END = -1  # End of window (at junction)
 
 # Plot parameters
-FIGURE_SIZE = (10, 5)
+FIGURE_SIZE = (10, 5.5)
 DPI = 300
 CI_LEVEL = 0.95  # 95% confidence interval
 CI_COLOR = 'lightgray'

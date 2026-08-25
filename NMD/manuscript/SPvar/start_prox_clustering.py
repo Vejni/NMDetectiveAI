@@ -25,7 +25,7 @@ CLUSTER_TABLE = TABLES_DIR / "SP" / "cluster_assignments.csv"
 # Visualisation parameters
 PARAM_COLS = ["A", "K", "B", "M", "r2"]
 PARAM_LABELS = ["Min NMDeff", "Max NMDeff", "Steepness", "Midpoint", "Sigmoid R\u00b2"]
-HIGHLIGHT_GENES = ["CDKL5", "MTOR", "EPHA5", "NF2", "KDM6A", "TP63"]
+HIGHLIGHT_GENES = ["TP53", "MTOR", "EPHA5", "STK11", "NSD1", "ZFHX3"]
 GENE_COLORS = ["#e41a1c", "#377eb8", "#4daf4a", "#ff7f00", "#a65628", "#f781bf"]
 CLUSTER_COLORS = ["#e41a1c", "#377eb8", "#4daf4a", "#ff7f00"]
 

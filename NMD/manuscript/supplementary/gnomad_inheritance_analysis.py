@@ -5,9 +5,10 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 from loguru import logger
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from scipy.stats import fisher_exact, mannwhitneyu
 
-from NMD.config import MANUSCRIPT_TABLES_DIR, RAW_DATA_DIR
+from NMD.config import MANUSCRIPT_TABLES_DIR, OUT_DIR, RAW_DATA_DIR
 from NMD.manuscript.output import get_paths
 from NMD.manuscript.selection import gnomad_disease_genes
 
@@ -18,6 +19,7 @@ GENCC_DOWNLOAD_DATE = "2026-08-18"
 GENCC_SHA256 = "b55f8798476f797f27f2520248b4d66c5019c299e04d08faa7ba20fa8b66c454"
 GENE_STATS_FILE = gnomad_disease_genes.SUPP_TABLE
 SUPPLEMENTARY_TABLE = MANUSCRIPT_TABLES_DIR / "gnomad_inheritance_analysis.xlsx"
+CLINGEN_FILE = OUT_DIR / "ClinVar" / "ClinGen_PTCs_NMDAI_aenmd.csv"
 PRIMARY_EVIDENCE = ("Definitive", "Strong", "Moderate")
 SENSITIVITY_EVIDENCE = (*PRIMARY_EVIDENCE, "Supportive")
 INHERITANCE_ORDER = ("Dominant-only", "Recessive-only", "Mixed")
@@ -30,7 +32,7 @@ EVADING_COLOR = "#ff9e9d"
 TRIGGERING_COLOR = "#022778"
 DPI = 300
 MAX_PTC_COLOR = 50
-MIN_PTC_THRESHOLDS = (10, 15, 20, 25, 30)
+MIN_PTC_THRESHOLDS = (10, 15, 20, 25)
 
 
 def _classify_inheritance(assertions: pd.DataFrame) -> pd.DataFrame:
@@ -136,7 +138,8 @@ def process_data(source_data_path=None, regenerate=True):
         gene_data = pd.read_excel(source_data_path, sheet_name="Gene_Annotations")
         robust_counts = pd.read_excel(source_data_path, sheet_name="Robust_Direction")
         statistical_tests = pd.read_excel(source_data_path, sheet_name="Statistical_Tests")
-        return gene_data, robust_counts, statistical_tests
+        clingen_data = pd.read_excel(source_data_path, sheet_name="ClinGen_Annotations")
+        return gene_data, robust_counts, statistical_tests, clingen_data
 
     stats = pd.read_csv(GENE_STATS_FILE)
     inheritance, assertions = load_inheritance_annotations(PRIMARY_EVIDENCE)
@@ -188,6 +191,7 @@ def process_data(source_data_path=None, regenerate=True):
         0,
     )
     statistical_tests = _build_statistical_tests(gene_data, robust_counts)
+    clingen_data = load_clingen_annotations()
 
     tested_assertions = assertions[assertions["gene_symbol"].isin(stats["gene_symbol"])].copy()
     assertion_columns = [
@@ -216,30 +220,41 @@ def process_data(source_data_path=None, regenerate=True):
     )
 
     def write_workbook(path):
+        def _sanitize_for_excel(data: pd.DataFrame) -> pd.DataFrame:
+            return data.map(
+                lambda value: ILLEGAL_CHARACTERS_RE.sub("", value)
+                if isinstance(value, str)
+                else value
+            )
+
         path.parent.mkdir(parents=True, exist_ok=True)
         with pd.ExcelWriter(path, engine="openpyxl") as writer:
-            gene_data.to_excel(writer, sheet_name="Gene_Annotations", index=False)
-            robust_counts.to_excel(writer, sheet_name="Robust_Direction", index=False)
-            statistical_tests.to_excel(writer, sheet_name="Statistical_Tests", index=False)
-            tested_assertions.to_excel(writer, sheet_name="GenCC_Assertions", index=False)
-            sensitivity_summary.to_excel(writer, sheet_name="Sensitivity_Mapping", index=False)
+            _sanitize_for_excel(gene_data).to_excel(writer, sheet_name="Gene_Annotations", index=False)
+            _sanitize_for_excel(robust_counts).to_excel(writer, sheet_name="Robust_Direction", index=False)
+            _sanitize_for_excel(statistical_tests).to_excel(writer, sheet_name="Statistical_Tests", index=False)
+            _sanitize_for_excel(clingen_data).to_excel(writer, sheet_name="ClinGen_Annotations", index=False)
+            _sanitize_for_excel(tested_assertions).to_excel(writer, sheet_name="GenCC_Assertions", index=False)
+            _sanitize_for_excel(sensitivity_summary).to_excel(writer, sheet_name="Sensitivity_Mapping", index=False)
 
     if source_data_path is not None:
         write_workbook(source_data_path)
     write_workbook(SUPPLEMENTARY_TABLE)
     logger.info(f"Supplementary inheritance table saved to {SUPPLEMENTARY_TABLE}")
-    return gene_data, robust_counts, statistical_tests
+    return gene_data, robust_counts, statistical_tests, clingen_data
 
 
 def plot_from_table(
     gene_data: pd.DataFrame,
     robust_counts: pd.DataFrame,
     statistical_tests: pd.DataFrame,
+    clingen_data: pd.DataFrame,
 ):
     """Plot test concordance, inheritance distributions, and robust directions."""
-    fig, axes = plt.subplots(2, 2, figsize=(14, 12))
+    fig, axes = plt.subplots(3, 2, figsize=(14, 17))
     ax_correlation, ax_thresholds = axes[0]
     ax_distribution, ax_direction = axes[1]
+    ax_clingen = axes[2, 0]
+    fig.delaxes(axes[2, 1])
 
     all_values = pd.concat([gene_data["log_odds_t1"], gene_data["log_odds_t2"]]).dropna()
     padding = 0.05 * (all_values.max() - all_values.min())
@@ -271,8 +286,8 @@ def plot_from_table(
     colorbar.set_label("PTCs per gene (capped at 50)", fontsize=10)
     ax_correlation.set_xlim(limits)
     ax_correlation.set_ylim(limits)
-    ax_correlation.set_xlabel("log OR (Test 1)", fontsize=12, fontweight="bold")
-    ax_correlation.set_ylabel("log OR (Test 2)", fontsize=12, fontweight="bold")
+    ax_correlation.set_xlabel("ln(odds ratio) (Test 1)", fontsize=12, fontweight="bold")
+    ax_correlation.set_ylabel("ln(odds ratio) (Test 2)", fontsize=12, fontweight="bold")
     ax_correlation.set_title("a  Concordance of gene-level tests", fontsize=13, fontweight="bold", loc="left")
     ax_correlation.grid(alpha=0.2, linestyle=":")
 
@@ -415,17 +430,76 @@ def plot_from_table(
     ax_direction.legend(frameon=False, fontsize=10)
     ax_direction.grid(axis="y", alpha=0.2)
 
-    for axis in axes.flat:
+    _plot_clingen_annotations_axis(ax_clingen, clingen_data)
+
+    for axis in (ax_correlation, ax_thresholds, ax_distribution, ax_direction, ax_clingen):
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
     fig.suptitle(
-        "Gene-level NMD selection tests and inheritance",
+        "Gene-level NMD selection, inheritance, and ClinGen annotations",
         fontsize=16,
         fontweight="bold",
         y=0.995,
     )
     plt.tight_layout(rect=(0, 0, 1, 0.975), h_pad=2.5, w_pad=2.0)
     return fig
+
+
+def load_clingen_annotations() -> pd.DataFrame:
+    """Load ClinGen PTC annotations with available NMDetective-AI scores."""
+    data = pd.read_csv(CLINGEN_FILE)
+    required_columns = {"escape_canonical", "NMDetective_AI"}
+    missing_columns = required_columns.difference(data.columns)
+    if missing_columns:
+        raise ValueError(
+            f"ClinGen data missing required columns: {sorted(missing_columns)}"
+        )
+    data = data.dropna(subset=["escape_canonical", "NMDetective_AI"]).copy()
+    data["clingen_annotation"] = np.where(
+        data["escape_canonical"].astype(str).str.lower().eq("true"),
+        "Escaping",
+        "Triggering",
+    )
+    return data
+
+
+def _plot_clingen_annotations_axis(axis, data: pd.DataFrame) -> None:
+    """Plot NMDetective-AI scores by ClinGen NMD annotation on an axis."""
+    categories = ("Triggering", "Escaping")
+    values = [
+        data.loc[data["clingen_annotation"].eq(category), "NMDetective_AI"].to_numpy()
+        for category in categories
+    ]
+    violin = axis.violinplot(values, positions=(0, 1), showmedians=False)
+    for body in violin["bodies"]:
+        body.set_facecolor(EVADING_COLOR)
+        body.set_edgecolor("black")
+        body.set_alpha(0.8)
+    for key in ("cbars", "cmins", "cmaxes"):
+        violin[key].set_color("black")
+        violin[key].set_linewidth(0.7)
+
+    rng = np.random.default_rng(42)
+    for position, group_values in enumerate(values):
+        jitter = rng.uniform(-0.1, 0.1, size=len(group_values))
+        axis.scatter(
+            position + jitter,
+            group_values,
+            alpha=0.1,
+            color="black",
+            edgecolors="none",
+            s=12,
+        )
+
+    axis.axhline(0.4, color="black", linestyle="--", linewidth=0.6)
+    axis.axhline(-0.33, color="black", linestyle="--", linewidth=0.6)
+    axis.set_xticks((0, 1), categories)
+    axis.set_xlabel("ClinGen annotation", fontsize=16)
+    axis.set_ylabel("NMDetective-AI", fontsize=16)
+    axis.set_title("e  ClinGen NMD annotations", fontsize=13, fontweight="bold", loc="left")
+    axis.tick_params(labelsize=12)
+    axis.spines["top"].set_visible(False)
+    axis.spines["right"].set_visible(False)
 
 
 def main(figure_label=None, figure_number=None, regenerate=True):
@@ -436,11 +510,11 @@ def main(figure_label=None, figure_number=None, regenerate=True):
         figure_number=figure_number,
         source_data_ext=".xlsx",
     )
-    gene_data, robust_counts, statistical_tests = process_data(
+    gene_data, robust_counts, statistical_tests, clingen_data = process_data(
         paths.source_data,
         regenerate=regenerate,
     )
-    fig = plot_from_table(gene_data, robust_counts, statistical_tests)
+    fig = plot_from_table(gene_data, robust_counts, statistical_tests, clingen_data)
     fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
     fig.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(fig)

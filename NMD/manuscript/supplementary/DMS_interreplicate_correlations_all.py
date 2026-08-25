@@ -15,6 +15,8 @@ SCRIPT_NAME = "DMS_interreplicate_correlations_all"
 DMS_DIR = RAW_DATA_DIR / "DMS"
 DPI = 300
 PAIR_COLORS = ("#fb731d", "#4e79a7", "#59a14f")
+
+
 DATASETS = (
     {
         "name": "ATP7A penultimate exon",
@@ -28,13 +30,6 @@ DATASETS = (
         "file": "brca1_50ntss.csv",
         "fitness": ("fitness1_uncorr", "fitness2_uncorr", "fitness3_uncorr"),
         "counts": ("count_e1_s1", "count_e2_s1", "count_e3_s1"),
-        "position": (1, 0),
-    },
-    {
-        "name": "ATP7A start-proximal",
-        "file": "ATP7A_SPR.csv",
-        "fitness": ("fitness1_uncorr", "fitness2_uncorr", "fitness3_uncorr"),
-        "counts": ("count_e1_s1", "count_e2_s1", "count_e3_s1"),
         "position": (0, 1),
     },
     {
@@ -42,14 +37,14 @@ DATASETS = (
         "file": "BRCA1_SPR.csv",
         "fitness": ("fitness1_uncorr", "fitness2_uncorr", "fitness3_uncorr"),
         "counts": ("count_e1_s1", "count_e2_s1", "count_e3_s1"),
-        "position": (1, 1),
+        "position": (0, 2),
     },
     {
         "name": "Start-proximal DMS\n(103 quality genes)",
         "file": "genes_139.csv",
         "fitness": ("fitness1_uncorr", "fitness2_uncorr", "fitness3_uncorr"),
         "counts": ("count_e1_s1", "count_e2_s1", "count_e3_s1"),
-        "position": (0, 2),
+        "position": (0, 3),
         "quality_genes_only": True,
     },
     {
@@ -57,7 +52,7 @@ DATASETS = (
         "file": "ONT_tbl.csv",
         "fitness": ("fitness_r1", "fitness_r2", "fitness_r3"),
         "counts": ("output1A", "output2A", "output3A"),
-        "position": (1, 2),
+        "position": (0, 4),
     },
 )
 
@@ -132,11 +127,11 @@ def load_source_data(source_path):
 
 
 def plot_from_table(observations, statistics):
-    """Plot colored pairwise replicate comparisons in the six-library grid."""
-    figure, axes = plt.subplots(2, 3, figsize=(11, 7), squeeze=False)
+    """Plot colored pairwise replicate comparisons in a five-library row."""
+    figure, axes = plt.subplots(1, 5, figsize=(17.5, 3.4), squeeze=False)
     for config in DATASETS:
-        row, column = config["position"]
-        axis = axes[row, column]
+        _, column = config["position"]
+        axis = axes[0, column]
         panel_statistics = statistics.loc[statistics["dataset"].eq(config["name"])]
         panel_observations = observations.loc[
             observations["dataset"].eq(config["name"])
@@ -164,11 +159,10 @@ def plot_from_table(observations, statistics):
         axis.set_ylim(limits)
         axis.set_aspect("equal", adjustable="box")
         axis.set_title(config["name"], fontsize=10, pad=4)
-        axis.legend(loc="lower right", fontsize=6.5, frameon=True, handletextpad=0.2)
+        axis.legend(loc="lower right", fontsize=8.5, frameon=True, handletextpad=0.2)
         axis.tick_params(labelsize=8)
         axis.grid(alpha=0.2, linestyle=":")
-        if row == 1:
-            axis.set_xlabel("RNA level", fontsize=9)
+        axis.set_xlabel("RNA level", fontsize=9)
         if column == 0:
             axis.set_ylabel("RNA level", fontsize=9)
         else:
@@ -193,7 +187,7 @@ def generate_panel(figure_label, figure_number, regenerate, min_output_reads, sc
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS5a using all non-missing DMS replicate measurements."""
+    """Generate FigS5b using all non-missing DMS replicate measurements."""
     generate_panel(figure_label, figure_number, regenerate, None, SCRIPT_NAME)
 
 

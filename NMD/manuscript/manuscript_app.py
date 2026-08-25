@@ -71,7 +71,6 @@ from NMD.manuscript.selection import (
 from NMD.manuscript.supplementary import (
     NMDeff_distributions,
     SP_all_raw,
-    SP_all_NMDeff_Norm,
     preprocessing_stats,
     top_long_exons,
     hyperparameter_sweep,
@@ -90,6 +89,7 @@ from NMD.manuscript.supplementary import (
     start_prox_genome_wide_clusters,
     gnomad_rule_ai_disagreements,
     gnomad_inheritance_analysis,
+    intermediate_class_sensitivity,
     expression_nmd_efficiency,
     splicing_confounding,
     indel_sensitivity,
@@ -166,8 +166,8 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("b", indel_sensitivity, ".xlsx"),
     ],
     "FigS5": [
-        ("a", DMS_interreplicate_correlations, ".xlsx"),
-        ("b", DMS_interreplicate_correlations_all, ".xlsx"),
+        ("a", DMS_interreplicate_correlations_all, ".xlsx"),
+        ("b", DMS_interreplicate_correlations_filtered, ".xlsx"),
         ("c", DMS_interreplicate_correlations_filtered, ".xlsx"),
         ("d", DMS_stop_codon_levels, ".xlsx"),
     ],
@@ -181,7 +181,7 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("", DMS_LE_raw, ".csv"),
     ],
     "FigS9": [
-        ("a", DMS_LE_exon_length, ".csv"),
+        ("", DMS_LE_exon_length, ".csv"),
     ],
     "FigS10": [
         ("", long_exon_DMS_PTC_comparison_full, ".xlsx"),
@@ -193,16 +193,16 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("", SP_all_raw, ".csv"),
     ],
     "FigS13": [
-        ("", SP_all_NMDeff_Norm, ".csv"),
-    ],
-    "FigS14": [
         ("", start_prox_genome_wide_clusters, ".xlsx"),
     ],
-    "FigS15": [
+    "FigS14": [
         ("a", SPreinit_raw_non_aug, ".csv"),
         ("b", SPreinit_raw_aug, ".csv"),
         ("c", SPreinit_downstream_trinuc, ".csv"),
         ("d", DMS_spliceai_scores, ".csv"),
+    ],
+    "FigS15": [
+        ("", intermediate_class_sensitivity, ".xlsx"),
     ],
     "FigS16": [
         ("", gnomad_rule_ai_disagreements, ".xlsx"),
@@ -219,7 +219,6 @@ def _run_panel(
     module,
     source_data_ext: str,
     regenerate: bool,
-    full_grid: bool = False,
 ):
     """Run a single panel/script through the manuscript-app pipeline."""
     label = f"{figure_number}{panel_letters}"
@@ -236,8 +235,6 @@ def _run_panel(
         "figure_number": figure_number,
         "regenerate": regenerate,
     }
-    if module is DMS_interreplicate_correlations:
-        kwargs["full_grid"] = full_grid
     module.main(**kwargs)
 
 
@@ -257,11 +254,7 @@ def generate_figs(
         "--regenerate",
         help="Force regeneration of source data even if it already exists.",
     ),
-    full_grid: bool = typer.Option(
-        False,
-        "--full-grid",
-        help="Plot all three replicate pairs for Fig3cde.",
-    ),
+
 ):
     """Generate manuscript figures (all or a specific figure)."""
     if fig is not None:
@@ -276,7 +269,7 @@ def generate_figs(
         logger.info(f"═══ Generating {figure_number} ═══")
         for panel_letters, module, ext in panels:
             try:
-                _run_panel(figure_number, panel_letters, module, ext, regenerate, full_grid)
+                _run_panel(figure_number, panel_letters, module, ext, regenerate)
                 logger.success(f"  ✓ {figure_number}{panel_letters}")
             except Exception as e:
                 logger.error(f"  ✗ {figure_number}{panel_letters}: {e}")
@@ -287,7 +280,6 @@ def generate_figs(
 def gen_panel(
     panel_id: str = typer.Argument(..., help="Panel ID (e.g., fig2a, Fig7c, fig2cde)"),
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
-    full_grid: bool = typer.Option(False, "--full-grid", help="Plot all three replicate pairs for Fig3cde."),
 ):
     """Generate a specific panel."""
     import re
@@ -318,7 +310,7 @@ def gen_panel(
         if registered_letters.lower() == panel_letters.lower():
             logger.info(f"═══ Generating {figure_number}{registered_letters} ═══")
             try:
-                _run_panel(figure_number, registered_letters, module, ext, regenerate, full_grid)
+                _run_panel(figure_number, registered_letters, module, ext, regenerate)
                 logger.success(f"  ✓ {figure_number}{registered_letters}")
             except Exception as e:
                 logger.error(f"  ✗ {figure_number}{registered_letters}: {e}")
@@ -333,28 +325,35 @@ def gen_panel(
 
 # ── Convenience per-figure commands ───────────────────────────────────────
 
+@app.command(name="fig1")
+def gen_fig1(
+    regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
+):
+    """Generate all Fig1 (NMDetectiveAI) panels."""
+    generate_figs(fig="Fig1", regenerate=regenerate)
+
+
 @app.command(name="fig2")
 def gen_fig2(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig2 (NMDetectiveAI) panels."""
+    """Generate all Fig2 (DMS overview) panels."""
     generate_figs(fig="Fig2", regenerate=regenerate)
 
 
 @app.command(name="fig3")
 def gen_fig3(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
-    full_grid: bool = typer.Option(False, "--full-grid", help="Plot all three replicate pairs."),
 ):
-    """Generate all Fig3 (DMS overview) panels."""
-    generate_figs(fig="Fig3", regenerate=regenerate, full_grid=full_grid)
+    """Generate all Fig3 (Penultimate exon) panels."""
+    generate_figs(fig="Fig3", regenerate=regenerate)
 
 
 @app.command(name="fig4")
 def gen_fig4(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig4 (Penultimate exon) panels."""
+    """Generate all Fig4 (Long exon) panels."""
     generate_figs(fig="Fig4", regenerate=regenerate)
 
 
@@ -362,7 +361,7 @@ def gen_fig4(
 def gen_fig5(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig5 (Long exon) panels."""
+    """Generate all Fig5 (Start-proximal reinitiation) panels."""
     generate_figs(fig="Fig5", regenerate=regenerate)
 
 
@@ -370,7 +369,7 @@ def gen_fig5(
 def gen_fig6(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig6 (Start-proximal reinitiation) panels."""
+    """Generate all Fig6 (Local sequence context) panels."""
     generate_figs(fig="Fig6", regenerate=regenerate)
 
 
@@ -378,16 +377,8 @@ def gen_fig6(
 def gen_fig7(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig7 (Local sequence context) panels."""
+    """Generate all Fig7 (Selection) panels."""
     generate_figs(fig="Fig7", regenerate=regenerate)
-
-
-@app.command(name="fig8")
-def gen_fig8(
-    regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
-):
-    """Generate all Fig8 (Selection) panels."""
-    generate_figs(fig="Fig8", regenerate=regenerate)
 
 @app.command(name="all")
 def gen_all(

@@ -1,7 +1,5 @@
 """Selection analysis manuscript figures (Fig7)."""
 
-from ..supplementary import gnomad_disease_gene_PTCs
-
 from . import (
     gnomad_disease_genes,
     gnomad_disease_gene_enrichment,
@@ -20,7 +18,6 @@ __all__ = [
     "gnomad_disease_genes",
     "gnomad_disease_gene_enrichment",
     "gnomad_rarity_and_constrain",
-    "gnomad_disease_gene_PTCs",
     "TCGA_TSG_OG",
     "TCGA_cancer_genes",
 ]

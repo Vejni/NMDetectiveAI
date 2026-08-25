@@ -771,6 +771,11 @@ def plot_from_table(df):
         corr_b = stats.spearmanr(pred_b_at_obs, dms_target)[0]
 
         dms_loess_at_obs = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
+        dms_residual_sum_squares = np.sum((obs_values_unique - dms_loess_at_obs) ** 2)
+        dms_total_sum_squares = np.sum(
+            (obs_values_unique - np.mean(obs_values_unique)) ** 2
+        )
+        dms_loess_r_squared = 1 - dms_residual_sum_squares / dms_total_sum_squares
         shape_r2_ai = stats.pearsonr(pred_ai_at_obs, dms_loess_at_obs)[0] ** 2
         shape_r2_b = stats.pearsonr(pred_b_at_obs, dms_loess_at_obs)[0] ** 2
 
@@ -976,7 +981,7 @@ def plot_from_table(df):
                     [0],
                     color=PE_COLOR,
                     linewidth=3,
-                    label="DMS LOESS fit",
+                    label=f"DMS LOESS fit ($R^2$={dms_loess_r_squared:.3f})",
                 ),
                 Line2D(
                     [0],

@@ -14,7 +14,7 @@ DPI = 300
 
 
 def process_data():
-    """Load raw non-AUG DMS variants for FigS15a."""
+    """Load raw non-AUG DMS variants for FigS14a."""
     data = pd.read_csv(INPUT_TABLE, index_col=0)
     data = data[(data["AUG"] == 1) & data["WT"].ne(True)].copy()
     return data[["uORF_length", "stop_type", "fitness", "sigma"]].sort_values(
@@ -23,12 +23,12 @@ def process_data():
 
 
 def save_source_data(data, source_path):
-    """Save raw DMS measurements and DiMSum errors for FigS15a."""
+    """Save raw DMS measurements and DiMSum errors for FigS14a."""
     data.to_csv(source_path, index=False)
 
 
 def load_source_data(source_path):
-    """Load FigS15a source data."""
+    """Load FigS14a source data."""
     return pd.read_csv(source_path)
 
 
@@ -56,7 +56,7 @@ def plot_from_table(data):
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS15a through the manuscript figure API."""
+    """Generate FigS14a through the manuscript figure API."""
     paths = get_paths(SCRIPT_NAME, figure_label, figure_number, ".csv")
     if paths.is_manuscript_mode and paths.source_data.exists() and not regenerate:
         data = load_source_data(paths.source_data)

@@ -1,4 +1,4 @@
-"""Genome-wide start-proximal NMD sigmoid clusters for FigS14."""
+"""Genome-wide start-proximal NMD sigmoid clusters for FigS13."""
 
 import numpy as np
 import pandas as pd
@@ -101,14 +101,14 @@ def _build_source_data(predictions: pd.DataFrame, fits: pd.DataFrame) -> dict[st
 
 
 def _save_source_data(source_data: dict[str, pd.DataFrame], output_path) -> None:
-    """Save FigS14 plotting data in a standard multi-sheet workbook."""
+    """Save FigS13 plotting data in a standard multi-sheet workbook."""
     with pd.ExcelWriter(output_path) as writer:
         for sheet_name, data in source_data.items():
             data.to_excel(writer, sheet_name=sheet_name, index=False)
 
 
 def _load_source_data(source_path) -> dict[str, pd.DataFrame]:
-    """Load the FigS14 source-data workbook."""
+    """Load the FigS13 source-data workbook."""
     sheets = ("sigmoid_parameters", "example_predictions", "cluster_averages")
     return {sheet: pd.read_excel(source_path, sheet_name=sheet) for sheet in sheets}
 
@@ -168,13 +168,13 @@ def _plot(source_data: dict[str, pd.DataFrame]):
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS14 from current genome-wide NMDetective-AI predictions."""
+    """Generate FigS13 from current genome-wide NMDetective-AI predictions."""
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number, source_data_ext=".xlsx")
     if regenerate or not paths.source_data.exists():
         predictions = load_gw_predictions()
         source_data = _build_source_data(predictions, _cluster_fits(_fit_sigmoids(predictions)))
         _save_source_data(source_data, paths.source_data)
-        logger.info(f"Saved FigS14 source data to {paths.source_data}")
+        logger.info(f"Saved FigS13 source data to {paths.source_data}")
     else:
         source_data = _load_source_data(paths.source_data)
     _save_supplementary_table(source_data["sigmoid_parameters"])
@@ -182,7 +182,7 @@ def main(figure_label=None, figure_number=None, regenerate=False):
     figure.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
     figure.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(figure)
-    logger.success(f"Saved FigS14 to {paths.figure_png}")
+    logger.success(f"Saved FigS13 to {paths.figure_png}")
 
 
 if __name__ == "__main__":

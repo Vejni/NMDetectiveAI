@@ -19,6 +19,7 @@ Direction is determined by the sign of log_odds_t1 throughout.
 Depends on the supplementary table produced by gnomad_disease_genes.py.
 """
 
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
@@ -87,8 +88,11 @@ def build_counts(stats: pd.DataFrame) -> dict:
         # Genes significant in Test1 (nominal) but not nominal in Test2
         t1_sig_t2_ns = nom_t1 & ~nom_t2
 
-        # Genes passing both FDR thresholds (T1 and T2)
-        both_fdr = (fdr_t1 & fdr_t2)
+        # Genes passing both FDR thresholds with concordant effect direction.
+        concordant_direction = (
+            np.sign(sub['log_odds_t1']) == np.sign(sub['log_odds_t2'])
+        )
+        both_fdr = fdr_t1 & fdr_t2 & concordant_direction
 
         return {
             't1_fdr':          int(fdr_t1.sum()),
@@ -136,7 +140,7 @@ def plot_enrichment_summary(counts: dict):
     xs_triggering = [x_nonsig + bar_width + group_gap + i * step for i in range(3)]
 
     def _stacked_bar(ax, x, nominal_only, nominal_color, fdr_val, fdr_color):
-        """Draw a two-segment vertical stacked bar; annotate counts."""
+        """Draw a two-segment vertical stacked bar."""
         if nominal_only > 0:
             ax.bar(x, nominal_only, width=bar_width, bottom=0,
                     color=nominal_color, edgecolor='white', linewidth=0.8)
@@ -145,10 +149,9 @@ def plot_enrichment_summary(counts: dict):
                     color=fdr_color, edgecolor='white', linewidth=0.8)
         total_h = nominal_only + fdr_val
         if total_h > 0:
-            ax.text(x, total_h / 2, str(total_h),
-                    ha='center', va='center', fontsize=10, fontweight='bold', color='black')
             ax.text(x, total_h + max(total * 0.005, 0.3), f'{fdr_val}/{total_h}',
-                    ha='center', va='bottom', fontsize=8, color=fdr_color, fontweight='bold')
+                ha='center', va='bottom', fontsize=8, fontweight='bold',
+                color=fdr_color)
 
     def _solid_bar(ax, x, height, color):
         """Draw a single solid vertical bar (for combined FDR)."""
@@ -156,7 +159,7 @@ def plot_enrichment_summary(counts: dict):
             ax.bar(x, height, width=bar_width, color=color,
                     edgecolor='white', linewidth=0.8)
             ax.text(x, height + max(total * 0.005, 0.3), str(height),
-                    ha='center', va='bottom', fontsize=10, fontweight='bold', color='black')
+                    ha='center', va='bottom', fontsize=10, fontweight='bold', color=color)
 
     # ── NMD-evading bars (vertical) ──────────────────────────────────────
     ev = counts['evading']
@@ -184,7 +187,7 @@ def plot_enrichment_summary(counts: dict):
 
     # ── Group bracket annotations (drawn above bars) ─────────────
     y_max    = ax.get_ylim()[1]
-    y_br     = y_max + max(total * 0.01, 0.1)
+    y_br     = y_max + max(total * 0.04, 0.1)
     tick_h   = max(total * 0.018, 1.0)
 
     def _group_bracket(xs, label, color):
@@ -200,21 +203,21 @@ def plot_enrichment_summary(counts: dict):
     # ── x-tick labels (categories horizontally) ───────────────────────────────
     tick_xs     = xs_evading + [x_nonsig] + xs_triggering
     tick_labels = [
-        'Pass both FDR\n(T1 & T2)', 'Test 2\np<0.05', 'Test 1\np<0.05',
+        'Pass both FDR\n+concordant\ndirection', 'Test 2\np<0.05', 'Test 1\np<0.05',
         'Non-sig',
-        'Test 1\np<0.05', 'Test 2\np<0.05', 'Pass both FDR\n(T1 & T2)',
+        'Test 1\np<0.05', 'Test 2\np<0.05', 'Pass both FDR\n+concordant\ndirection',
     ]
     ax.set_xticks(tick_xs)
-    ax.set_xticklabels(tick_labels, fontsize=14, rotation=45, ha='right')
+    ax.set_xticklabels(tick_labels, fontsize=14, rotation=50, ha='center')
 
     # ── Legend ───────────────────────────────────────────────────────────────
     legend_handles = [
         mpatches.Patch(color=EVADING_NOMINAL_COLOR,     label='Evading – nominal only (p<0.05)'),
         mpatches.Patch(color=EVADING_FDR_COLOR,         label='Evading – pass T1/T2 FDR (0.01/0.25)'),
-        mpatches.Patch(color=BOTH_FDR_EVADING_COLOR,    label='Evading – pass both FDR (T1 & T2)'),
+        mpatches.Patch(color=BOTH_FDR_EVADING_COLOR,    label='Evading – pass both FDR + concordant direction'),
         mpatches.Patch(color=TRIGGERING_NOMINAL_COLOR,  label='Triggering – nominal only (p<0.05)'),
         mpatches.Patch(color=TRIGGERING_FDR_COLOR,      label='Triggering – pass T1/T2 FDR (0.01/0.25)'),
-        mpatches.Patch(color=BOTH_FDR_TRIGGERING_COLOR, label='Triggering – pass both FDR (T1 & T2)'),
+        mpatches.Patch(color=BOTH_FDR_TRIGGERING_COLOR, label='Triggering – pass both FDR + concordant direction'),
         mpatches.Patch(color=NON_SIG_COLOR,             label='Non-significant'),
     ]
     ax.legend(handles=legend_handles, fontsize=12, loc='upper center',
@@ -232,7 +235,7 @@ def plot_enrichment_summary(counts: dict):
 
     # Now that bars are drawn, compute bracket y position and draw group brackets
     y_max = ax.get_ylim()[1]
-    y_br  = y_max + max(total * 0.01, 0.1)
+    y_br  = y_max + max(total * 0.04, 0.1)
     _group_bracket(xs_evading,    'NMD evading\nenriched',    EVADING_FDR_COLOR)
     _group_bracket(xs_triggering, 'NMD triggering\nenriched', TRIGGERING_FDR_COLOR)
 

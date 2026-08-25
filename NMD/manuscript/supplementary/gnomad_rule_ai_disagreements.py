@@ -470,7 +470,7 @@ def plot_from_table(cohort_scores, scores, summary, parameters, thresholds):
         axis.spines["right"].set_visible(False)
 
     fig.suptitle(
-        "gnomAD PTC prediction distributions and rule concordance",
+        "gnomAD PTC score distributions and positional-rule concordance",
         fontsize=17,
         fontweight="bold",
         y=0.995,

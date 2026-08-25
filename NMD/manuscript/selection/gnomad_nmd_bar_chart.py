@@ -32,7 +32,7 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "gnomad_nmd_bar_chart"
 
 # Plot parameters
-FIGURE_SIZE = (11, 7)
+FIGURE_SIZE = (15, 7)
 DPI = 300
 
 # Colors for categories

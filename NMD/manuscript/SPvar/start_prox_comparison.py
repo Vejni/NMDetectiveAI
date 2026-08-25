@@ -686,8 +686,8 @@ def plot_from_table(df):
     """
     logger.info("Creating boxplot...")
 
-    models = ['NMDetective-AI', 'NMDetective-A', 'NMDetective-B', 'Global logistic', 'Clustered logistic']
-    colors = [MODEL_AI_COLOR, MODEL_A_COLOR, MODEL_B_COLOR, DMS_SIGMOID_COLOR, CLUSTER_SIGMOID_COLOR]
+    models = ['NMDetective-AI', 'NMDetective-A', 'NMDetective-B', 'Global logistic']
+    colors = [MODEL_AI_COLOR, MODEL_A_COLOR, MODEL_B_COLOR, DMS_SIGMOID_COLOR]
     ylabel = {
         'r2': 'R²',
         'rse': 'Relative Squared Error',
