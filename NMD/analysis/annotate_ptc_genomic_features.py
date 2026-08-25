@@ -1,6 +1,6 @@
 """Annotate PTC tables with transcript features from GENCODE v26.
 
-Run with the NMD environment:
+Generate the NMD-shape inputs with the NMD environment:
     python -m NMD.analysis.annotate_ptc_genomic_features
 """
 
@@ -14,8 +14,12 @@ from loguru import logger
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 INPUT_DIR = PROJECT_DIR / "data" / "processed" / "PTC"
-OUTPUT_DIR = PROJECT_DIR / "reports" / "tables"
-INPUT_NAMES = ("somatic_TCGA", "germline_TCGA", "GTEx")
+OUTPUT_DIR = PROJECT_DIR / "reviews" / "nmd_shape" / "inputs"
+INPUT_PATHS = {
+    "somatic_TCGA": INPUT_DIR / "somatic_TCGA_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
+    "germline_TCGA": INPUT_DIR / "germline_TCGA_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
+    "GTEx": INPUT_DIR / "GTEx_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
+}
 GENCODE_VERSION = "gencode.v26"
 STOP_CODONS = {"TAA", "TAG", "TGA"}
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
@@ -144,18 +148,25 @@ def _stop_features(mutant_cds: str, ptc_cds_position: int) -> Dict[str, Any]:
     return result
 
 
+def _missing_stop_features() -> Dict[str, Any]:
+    """Return unavailable sequence-derived PTC features for structural-only rows."""
+    return {
+        "gencode_v26_ptc_codon": pd.NA,
+        "gencode_v26_stop_type": pd.NA,
+        "gencode_v26_upstream_codon": pd.NA,
+        "gencode_v26_downstream_codon": pd.NA,
+        "gencode_v26_upstream_amino_acid": pd.NA,
+        "gencode_v26_nearest_downstream_aug_distance_nt": pd.NA,
+        "gencode_v26_nearest_downstream_aug_kozak_matches": pd.NA,
+        "gencode_v26_nearest_downstream_aug_kozak_context": pd.NA,
+    }
+
+
 def annotate_row(row: pd.Series, genome: Genome) -> Dict[str, Any]:
     """Annotate one PTC record using its GENCODE v26 transcript and allele."""
     transcript = _transcript_by_id(genome, row.transcript_id)
     if transcript is None or not transcript.cdss:
         return {"gencode_v26_annotation_status": "transcript_not_found_or_noncoding"}
-
-    cds_sequence = _cds_sequence(genome, transcript)
-    mutant_cds = _apply_variant(
-        cds_sequence, transcript, int(row.start_pos), str(row.Ref), str(row.Alt)
-    )
-    if mutant_cds is None:
-        return {"gencode_v26_annotation_status": "allele_not_mapped_to_cds"}
 
     ptc_cds_position = int(row.PTC_CDS_pos)
     try:
@@ -176,12 +187,20 @@ def annotate_row(row: pd.Series, genome: Genome) -> Dict[str, Any]:
         coding_offset_in_transcript_exon = transcript_exon.end - coding_exon.end
     distance_to_exon_5prime_end = coding_offset_in_transcript_exon + position_in_coding_exon
     distance_to_exon_3prime_end = len(transcript_exon) - distance_to_exon_5prime_end - 1
-    ptc_features = _stop_features(mutant_cds, ptc_cds_position)
-    if pd.isna(ptc_features["gencode_v26_stop_type"]):
-        ptc_features["gencode_v26_annotation_status"] = "recorded_ptc_not_stop_in_gencode_v26"
-        return ptc_features
+    cds_sequence = _cds_sequence(genome, transcript)
+    mutant_cds = _apply_variant(
+        cds_sequence, transcript, int(row.start_pos), str(row.Ref), str(row.Alt)
+    )
+    if mutant_cds is None:
+        ptc_features = _missing_stop_features()
+        annotation_status = "structural_only_allele_not_mapped_to_cds"
+    else:
+        ptc_features = _stop_features(mutant_cds, ptc_cds_position)
+        annotation_status = "ok"
+        if pd.isna(ptc_features["gencode_v26_stop_type"]):
+            annotation_status = "structural_only_recorded_ptc_not_stop_in_gencode_v26"
     ptc_features.update({
-        "gencode_v26_annotation_status": "ok",
+        "gencode_v26_annotation_status": annotation_status,
         "gencode_v26_cds_length_nt": len(cds_sequence),
         "gencode_v26_distance_from_translation_start_nt": ptc_cds_position - 1,
         "gencode_v26_distance_to_normal_stop_nt": len(cds_sequence) - ptc_cds_position,
@@ -215,12 +234,12 @@ def annotate_table(input_path: Path, output_path: Path, genome: Genome) -> None:
 
 
 def main() -> None:
-    """Annotate the requested TCGA and GTEx PTC tables with GENCODE v26."""
+    """Annotate the exact phase-3 NMD-shape split tables with GENCODE v26."""
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     genome = Genome(GENCODE_VERSION)
-    for input_name in INPUT_NAMES:
+    for input_name, input_path in INPUT_PATHS.items():
         annotate_table(
-            INPUT_DIR / f"{input_name}.csv",
+            input_path,
             OUTPUT_DIR / f"{input_name}_gencode_v26_features.csv",
             genome,
         )

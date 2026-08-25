@@ -164,25 +164,40 @@ def process_data():
     logger.info("Starting data processing...")
     logger.info(f"Using NMD column: {NMD_COLUMN}")
     
-    # Load somatic TCGA data (used for training NMDetective-B)
+    # Load TCGA datasets before building the shared chromosome-based split.
     df_somatic, seq_somatic = load_and_prepare_data(
         SOMATIC_TCGA_CSV, SOMATIC_TCGA_PKL, "somatic TCGA", col=NMD_COLUMN
     )
-    
-    # Split somatic TCGA into train and validation
-    train_mask = ~df_somatic['chr'].isin(VAL_CHRS)
-    df_train = df_somatic[train_mask].copy().reset_index(drop=True)
-    df_val = df_somatic[~train_mask].copy().reset_index(drop=True)
-    seq_val = [seq_somatic[i] for i, mask in enumerate(train_mask) if not mask]
-    
-    logger.info(f"Split somatic TCGA: {len(df_train)} train, {len(df_val)} validation")
-    
-    # Load other datasets
     df_germline, seq_germline = load_and_prepare_data(
         GERMLINE_TCGA_CSV, GERMLINE_TCGA_PKL, "germline TCGA", col=NMD_COLUMN
     )
     df_gtex, seq_gtex = load_and_prepare_data(
         GTEX_CSV, GTEX_PKL, "GTEx", col=NMD_COLUMN
+    )
+
+    somatic_train_mask = ~df_somatic["chr"].isin(VAL_CHRS)
+    germline_train_mask = ~df_germline["chr"].isin(VAL_CHRS)
+    df_train = pd.concat(
+        [
+            df_somatic.loc[somatic_train_mask],
+            df_germline.loc[germline_train_mask],
+        ],
+        ignore_index=True,
+    )
+    df_somatic_val = df_somatic.loc[~somatic_train_mask].copy().reset_index(drop=True)
+    df_germline_val = df_germline.loc[~germline_train_mask].copy().reset_index(drop=True)
+    seq_somatic_val = [
+        sequence for sequence, is_train in zip(seq_somatic, somatic_train_mask) if not is_train
+    ]
+    seq_germline_val = [
+        sequence for sequence, is_train in zip(seq_germline, germline_train_mask) if not is_train
+    ]
+    logger.info(
+        "Combined TCGA training: {} somatic + {} germline; validation: {} somatic + {} germline",
+        int(somatic_train_mask.sum()),
+        int(germline_train_mask.sum()),
+        len(df_somatic_val),
+        len(df_germline_val),
     )
     
     # Train NMDetective-A (Random Forest)
@@ -213,8 +228,8 @@ def process_data():
     # Evaluate on all datasets (excluding train set)
     results = []
     datasets = [
-        ("Somatic TCGA\n(validation set)", df_val, seq_val),
-        ("Germline TCGA", df_germline, seq_germline),
+        ("Somatic TCGA\n(validation set)", df_somatic_val, seq_somatic_val),
+        ("Germline TCGA\n(validation set)", df_germline_val, seq_germline_val),
         ("GTEx", df_gtex, seq_gtex),
     ]
     
@@ -358,8 +373,8 @@ def plot_from_table(results_df):
     # Create custom legend with clearer grouping
     from matplotlib.patches import Patch
     legend_elements = [
-        Patch(facecolor=NMDETECTIVE_A_COLOR, alpha=1.0, label='NMDetective-A (reimplemented in this study, refit to training data)'),
-        Patch(facecolor=NMDETECTIVE_B_COLOR, alpha=1.0, label='NMDetective-B (refit to training data)'),
+        Patch(facecolor=NMDETECTIVE_A_COLOR, alpha=1.0, label='NMDetective-A (refit to combined TCGA training data)'),
+        Patch(facecolor=NMDETECTIVE_B_COLOR, alpha=1.0, label='NMDetective-B (refit to combined TCGA training data)'),
         Patch(facecolor=NMDETECTIVE_B_ORIGINAL_COLOR, alpha=1.0, label='NMDetective-B (original predictions from published model)'),
         Patch(facecolor=NMDETECTIVE_AI_COLOR, alpha=1.0, label='NMDetective-AI'),
         Patch(facecolor='gray', alpha=1.0, label='Spearman ρ (top)'),

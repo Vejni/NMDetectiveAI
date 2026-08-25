@@ -10,9 +10,11 @@ This module provides three model implementations:
 from .NMDetectiveA import NMDetectiveA
 from .NMDetectiveB import NMDetectiveB
 from .NMDetectiveAI import NMDetectiveAI
+from .NMDShape import NMDShapeRegressor
 
 __all__ = [
     "NMDetectiveA",
     "NMDetectiveB",
     "NMDetectiveAI",
+    "NMDShapeRegressor",
 ]
