@@ -57,6 +57,7 @@ from NMD.manuscript.SPvar import (
     start_prox_predictions,
     start_prox_comparison,
     start_prox_clustering,
+    start_prox_cluster_profiles,
 )
 from NMD.manuscript.selection import (
     gnomad_disease_genes,
@@ -93,6 +94,7 @@ from NMD.manuscript.supplementary import (
     expression_nmd_efficiency,
     splicing_confounding,
     indel_sensitivity,
+    nmd_shape_summary,
 )
 
 from NMD.manuscript.output import get_paths
@@ -133,6 +135,7 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("e", start_prox_predictions, ".csv"),
         ("f", start_prox_comparison, ".csv"),
         ("g", start_prox_clustering, ".csv"),
+        ("h", start_prox_cluster_profiles, ".csv"),
     ],
     "Fig5": [
         ("b", reinit_boxplot, ".csv"),
@@ -209,6 +212,9 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
     ],
     "FigS17": [
         ("", gnomad_inheritance_analysis, ".xlsx"),
+    ],
+    "FigS18": [
+        ("", nmd_shape_summary, ".xlsx"),
     ],
 }
 

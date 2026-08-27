@@ -497,23 +497,16 @@ def plot_from_table(df):
             
             # Create legend labels with Spearman R if available
             label_ai = 'NMDetective-AI'
-            label_a = 'NMDetective-A'
-            label_b = 'NMDetective-B'
+            label_b = 'NMDetective-B (refit)'
             
             if spearman_ai is not None:
                 label_ai += f' (ρ={spearman_ai:.2f}, shape r²={shape_r2_ai:.2f})'
-                label_a += f' (ρ={spearman_a:.2f}, shape r²={shape_r2_a:.2f})'
                 label_b += f' (ρ={spearman_b:.2f}, shape r²={shape_r2_b:.2f})'
             
             # Plot NMDetective-AI predictions
             ax.plot(positions, pred_data['prediction_ai'].values, 
                    color=MODEL_AI_COLOR, linewidth=2.5, 
                    label=label_ai, zorder=3)
-            
-            # Plot NMDetective-A predictions
-            ax.plot(positions, pred_data['prediction_a'].values, 
-                   color=MODEL_A_COLOR, linewidth=2.5, linestyle='--',
-                   label=label_a, zorder=2)
             
             # Plot NMDetective-B predictions
             ax.plot(positions, pred_data['prediction_b'].values, 

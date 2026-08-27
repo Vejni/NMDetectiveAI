@@ -7,6 +7,7 @@ from . import (
     start_prox_predictions,
     start_prox_comparison,
     start_prox_clustering,
+    start_prox_cluster_profiles,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "start_prox_predictions",
     "start_prox_comparison",
     "start_prox_clustering",
+    "start_prox_cluster_profiles",
 ]

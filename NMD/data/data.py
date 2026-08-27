@@ -494,5 +494,20 @@ def all():
     process_PTC_dataset_with_config(Path("GTEx.txt"))
 
 
+@app.command()
+def build_common_driver_evaluation_dataset():
+    """Build final-filtered somatic common drivers for evaluation only.
+
+    This dataset preserves all final preprocessing choices but retains common
+    mutational cancer drivers that were excluded from somatic model training.
+    """
+    config = DatasetConfig(exclude_cancer_genes=False)
+    process_PTC_dataset_with_config(
+        Path("somatic_TCGA.txt"),
+        "somatic_TCGA_common_driver_eval",
+        config,
+    )
+
+
 if __name__ == "__main__":
     app()

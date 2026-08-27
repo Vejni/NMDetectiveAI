@@ -1,58 +1,66 @@
-"""Constrained interpretable regression model for normalized NMD efficiency."""
+"""Interpretable additive regression for normalized NMD efficiency."""
 
-from typing import Dict, Iterable, List
+from typing import Dict, Iterable, List, Tuple
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
 
 class NMDShapeRegressor:
-    """Fit the EJC, regional, long-exon, and small-context NMD-shape model.
-
-    The fitted EJC contribution is a positive logistic transition in distance to
-    the final junction, saturated by the number of downstream coding junctions.
-    The regional module includes an explicit last-exon baseline, a monotone
-    start-distance transition, a smooth exon-length transition, and a local
-    final-junction effect. The long-exon contribution follows the prespecified
-    log-length, relative-position, and distal-region hinge terms. The
-    start-proximal reinitiation index is deliberately excluded until its
-    complete prespecified sequence features are available from annotation.
-    """
+    """Fit non-overlapping penultimate-exon, start, and long-exon components."""
 
     _REQUIRED_COLUMNS = (
         "gencode_v26_distance_to_final_exon_exon_junction_nt",
         "gencode_v26_downstream_coding_junction_count",
         "gencode_v26_containing_transcript_exon_length_nt",
         "gencode_v26_distance_to_exon_5prime_end_nt",
+        "gencode_v26_distance_to_exon_3prime_end_nt",
+        "gencode_v26_coding_exon_number_from_5prime",
+        "gencode_v26_coding_exon_number_from_3prime",
+        "gencode_v26_distance_from_translation_start_nt",
         "gencode_v26_stop_type",
-        "PTC_EJC_dist",
         "gencode_v26_distance_to_normal_stop_nt",
         "RNAHalfLife",
         "gencode_v26_transcript_exon_number_from_5prime",
         "gencode_v26_transcript_exon_number_from_3prime",
         "InLastExon",
-        "DistanceToStart",
-        "ExonLength",
-        "50ntToLastEJ",
     )
     _NUMERIC_CONTEXT_COLUMNS = (
-        "PTC_EJC_dist",
         "gencode_v26_distance_to_normal_stop_nt",
         "RNAHalfLife",
-        "gencode_v26_transcript_exon_number_from_5prime",
-        "gencode_v26_transcript_exon_number_from_3prime",
+        "gencode_v26_transcript_exon_count",
     )
 
     def __init__(
         self,
         ridge_penalty: float = 1.0,
         long_exon_hinge_nt: int = 2000,
+        use_start_clusters: bool = False,
+        use_gene_specific_ejc: bool = False,
+        use_long_exon_pca: bool = False,
+        use_gated_reinitiation: bool = False,
+        start_midpoint_nt: float = 100.0,
+        start_width_nt: float = 40.0,
+        ejc_midpoint_nt: float = 55.0,
+        ejc_width_nt: float = 3.0,
     ) -> None:
         """Initialize a staged NMD-shape model with fixed structural choices."""
         self.ridge_penalty = ridge_penalty
         self.long_exon_hinge_nt = long_exon_hinge_nt
-        self.ejc_parameters_: Dict[str, float] = {}
+        self.use_start_clusters = use_start_clusters
+        self.use_gene_specific_ejc = use_gene_specific_ejc
+        self.use_long_exon_pca = use_long_exon_pca
+        self.use_gated_reinitiation = use_gated_reinitiation
+        self.ejc_parameters_: Dict[str, float] = {
+            "amplitude": np.nan,
+            "midpoint_nt": ejc_midpoint_nt,
+            "width_nt": ejc_width_nt,
+            "junction_saturation": 1.0,
+        }
+        self.start_parameters_: Dict[str, float] = {
+            "midpoint_nt": start_midpoint_nt,
+            "width_nt": start_width_nt,
+        }
         self.linear_coefficients_: Dict[str, float] = {}
         self.context_medians_: Dict[str, float] = {}
         self.context_scales_: Dict[str, float] = {}
@@ -65,23 +73,62 @@ class NMDShapeRegressor:
         return 1.0 / (1.0 + np.exp(-clipped))
 
     def _validate(self, table: pd.DataFrame) -> None:
-        missing = [column for column in self._REQUIRED_COLUMNS if column not in table]
+        required_columns = list(self._REQUIRED_COLUMNS)
+        if self.use_start_clusters:
+            required_columns.append("nmd_shape_start_cluster")
+        if self.use_gene_specific_ejc:
+            required_columns.extend(
+                ["nmd_shape_pe_midpoint_nt", "nmd_shape_pe_width_nt"]
+            )
+        if self.use_long_exon_pca:
+            required_columns.extend(
+                [
+                    "nmd_shape_long_exon_pc1",
+                    "nmd_shape_long_exon_pc2",
+                    "nmd_shape_long_exon_pc3",
+                    "nmd_shape_long_exon_pca_available",
+                ]
+            )
+        if self.use_gated_reinitiation:
+            required_columns.extend(
+                [
+                    "gencode_v26_has_downstream_inframe_aug",
+                    "gencode_v26_nearest_downstream_inframe_aug_distance_nt",
+                    "gencode_v26_nearest_downstream_inframe_aug_kozak_matches",
+                    "gencode_v26_downstream_inframe_orf_length_codons",
+                ]
+            )
+        missing = [column for column in required_columns if column not in table]
         if missing:
             raise ValueError(f"NMD-shape input is missing required columns: {missing}")
 
     def _prepare_context(self, table: pd.DataFrame, fit: bool) -> np.ndarray:
         context_columns = []
-        for column in self._NUMERIC_CONTEXT_COLUMNS:
-            values = pd.to_numeric(table[column], errors="coerce")
-            if column.endswith("number_from_3prime"):
+        numeric_columns = list(self._NUMERIC_CONTEXT_COLUMNS)
+        if self.use_long_exon_pca:
+            numeric_columns.extend(
+                [
+                    "nmd_shape_long_exon_pc1",
+                    "nmd_shape_long_exon_pc2",
+                    "nmd_shape_long_exon_pc3",
+                    "nmd_shape_long_exon_pca_available",
+                ]
+            )
+        for column in numeric_columns:
+            if column == "gencode_v26_transcript_exon_count":
                 values = (
                     pd.to_numeric(
                         table["gencode_v26_transcript_exon_number_from_5prime"],
                         errors="coerce",
                     )
-                    + values
+                    + pd.to_numeric(
+                        table["gencode_v26_transcript_exon_number_from_3prime"],
+                        errors="coerce",
+                    )
                     - 1
                 )
+            else:
+                values = pd.to_numeric(table[column], errors="coerce")
             if fit:
                 self.context_medians_[column] = float(values.median())
                 scale = float(values.std())
@@ -98,7 +145,28 @@ class NMDShapeRegressor:
             context_columns.append(stop_types.eq(stop_type).astype(float).to_numpy())
         return np.column_stack(context_columns)
 
-    def _linear_design(self, table: pd.DataFrame, fit: bool) -> np.ndarray:
+    def _context_names(self) -> List[str]:
+        """Return context coefficient names in design-matrix order."""
+        numeric_columns = list(self._NUMERIC_CONTEXT_COLUMNS)
+        if self.use_long_exon_pca:
+            numeric_columns.extend(
+                [
+                    "nmd_shape_long_exon_pc1",
+                    "nmd_shape_long_exon_pc2",
+                    "nmd_shape_long_exon_pc3",
+                    "nmd_shape_long_exon_pca_available",
+                ]
+            )
+        return [
+            *[f"context_{column}" for column in numeric_columns],
+            *[f"context_stop_type_{stop_type}" for stop_type in self.stop_types_[1:]],
+        ]
+
+    def _linear_design(
+        self,
+        table: pd.DataFrame,
+        fit: bool,
+    ) -> Tuple[np.ndarray, List[str]]:
         exon_length = pd.to_numeric(
             table["gencode_v26_containing_transcript_exon_length_nt"], errors="coerce"
         ).to_numpy(dtype=float)
@@ -107,40 +175,133 @@ class NMDShapeRegressor:
         ).to_numpy(dtype=float)
         if not np.isfinite(exon_length).all() or not np.isfinite(exon_position).all():
             raise ValueError("NMD-shape exon geometry contains missing or non-numeric values")
-        log_length = np.log(np.maximum(exon_length, 1.0))
         relative_position = np.clip(exon_position / np.maximum(exon_length - 1.0, 1.0), 0.0, 1.0)
-        distal_hinge = np.maximum(0.0, relative_position - 0.5) * (
-            exon_length > self.long_exon_hinge_nt
+        distance_to_exon_3prime_end = pd.to_numeric(
+            table["gencode_v26_distance_to_exon_3prime_end_nt"], errors="coerce"
+        ).to_numpy(dtype=float)
+        coding_exon_from_5prime = pd.to_numeric(
+            table["gencode_v26_coding_exon_number_from_5prime"], errors="coerce"
+        ).to_numpy(dtype=float)
+        coding_exon_from_3prime = pd.to_numeric(
+            table["gencode_v26_coding_exon_number_from_3prime"], errors="coerce"
+        ).to_numpy(dtype=float)
+        internal_exon = ((coding_exon_from_5prime > 1) & (coding_exon_from_3prime > 2)).astype(float)
+        long_exon_gate = internal_exon * self._sigmoid((exon_length - 400.0) / 75.0)
+        log_excess_length = long_exon_gate * np.log1p(
+            np.maximum(exon_length - 400.0, 0.0) / 400.0
         )
+        attenuated_position = (
+            long_exon_gate
+            * relative_position
+            / (1.0 + np.maximum(exon_length - 500.0, 0.0) / 1000.0)
+        )
+        terminal_500nt = (
+            internal_exon
+            * self._sigmoid((exon_length - self.long_exon_hinge_nt) / 150.0)
+            * self._sigmoid((500.0 - distance_to_exon_3prime_end) / 75.0)
+        )
+
         last_exon = pd.to_numeric(table["InLastExon"], errors="coerce").to_numpy(dtype=float)
         distance_to_start = pd.to_numeric(
-            table["DistanceToStart"], errors="coerce"
+            table["gencode_v26_distance_from_translation_start_nt"], errors="coerce"
         ).to_numpy(dtype=float)
-        model_exon_length = pd.to_numeric(table["ExonLength"], errors="coerce").to_numpy(
-            dtype=float
+        start_escape = self._sigmoid(
+            (self.start_parameters_["midpoint_nt"] - distance_to_start)
+            / self.start_parameters_["width_nt"]
         )
-        near_final_junction = pd.to_numeric(
-            table["50ntToLastEJ"], errors="coerce"
-        ).to_numpy(dtype=float)
-        regional_values = (last_exon, distance_to_start, model_exon_length, near_final_junction)
-        if not all(np.isfinite(values).all() for values in regional_values):
-            raise ValueError("NMD-shape regional features contain missing or non-numeric values")
-        start_distance_transition = self._sigmoid((distance_to_start - 150.0) / 25.0)
-        exon_length_transition = self._sigmoid((model_exon_length - 407.0) / 75.0)
+        if self.use_start_clusters:
+            start_cluster = pd.to_numeric(
+                table["nmd_shape_start_cluster"], errors="coerce"
+            ).to_numpy(dtype=float)
+            start_columns = [
+                start_escape * ~np.isfinite(start_cluster),
+                *[
+                    start_escape * (start_cluster == cluster)
+                    for cluster in (1, 2, 3)
+                ],
+            ]
+            start_names = [
+                "start_proximal_unassigned",
+                "start_proximal_cluster_1",
+                "start_proximal_cluster_2",
+                "start_proximal_cluster_3",
+            ]
+        else:
+            start_columns = [start_escape]
+            start_names = ["start_proximal_escape"]
+
+        if self.use_gated_reinitiation:
+            has_aug = pd.to_numeric(
+                table["gencode_v26_has_downstream_inframe_aug"], errors="coerce"
+            ).fillna(0.0).to_numpy(dtype=float)
+            aug_distance = pd.to_numeric(
+                table["gencode_v26_nearest_downstream_inframe_aug_distance_nt"],
+                errors="coerce",
+            ).fillna(0.0).to_numpy(dtype=float)
+            kozak_matches = pd.to_numeric(
+                table["gencode_v26_nearest_downstream_inframe_aug_kozak_matches"],
+                errors="coerce",
+            ).fillna(0.0).to_numpy(dtype=float)
+            orf_length = pd.to_numeric(
+                table["gencode_v26_downstream_inframe_orf_length_codons"],
+                errors="coerce",
+            ).fillna(0.0).to_numpy(dtype=float)
+            reinitiation_columns = [
+                start_escape * has_aug,
+                start_escape * has_aug * np.exp(-aug_distance / 150.0),
+                start_escape * has_aug * np.clip(kozak_matches / 2.0, 0.0, 1.0),
+                start_escape
+                * has_aug
+                * np.log1p(np.maximum(orf_length, 0.0))
+                / np.log1p(1000.0),
+            ]
+            reinitiation_names = [
+                "reinitiation_inframe_aug",
+                "reinitiation_short_aug_distance",
+                "reinitiation_kozak_strength",
+                "reinitiation_orf_length",
+            ]
+        else:
+            reinitiation_columns = []
+            reinitiation_names = []
+
+        structural_values = (
+            exon_length,
+            exon_position,
+            distance_to_exon_3prime_end,
+            coding_exon_from_5prime,
+            coding_exon_from_3prime,
+            last_exon,
+            distance_to_start,
+        )
+        if not all(np.isfinite(values).all() for values in structural_values):
+            raise ValueError("NMD-shape structural features contain missing or non-numeric values")
         context = self._prepare_context(table, fit=fit)
-        return np.column_stack(
+        names = [
+            "intercept",
+            "regional_last_exon",
+            *start_names,
+            *reinitiation_names,
+            "long_exon_gate",
+            "long_exon_log_excess_length",
+            "long_exon_attenuated_position",
+            "long_exon_terminal_500nt",
+            *self._context_names(),
+        ]
+        design = np.column_stack(
             [
                 np.ones(len(table)),
                 last_exon,
-                start_distance_transition,
-                exon_length_transition,
-                near_final_junction,
-                log_length,
-                log_length * relative_position,
-                distal_hinge,
+                *start_columns,
+                *reinitiation_columns,
+                long_exon_gate,
+                log_excess_length,
+                attenuated_position,
+                terminal_500nt,
                 context,
             ]
         )
+        return design, names
 
     def _ejc_component(self, table: pd.DataFrame, parameters: Iterable[float]) -> np.ndarray:
         amplitude, midpoint_nt, width_nt, junction_saturation = parameters
@@ -152,7 +313,20 @@ class NMDShapeRegressor:
         ).to_numpy(dtype=float)
         if not np.isfinite(distance).all() or not np.isfinite(junction_count).all():
             raise ValueError("NMD-shape EJC features contain missing or non-numeric values")
-        transition = self._sigmoid((distance - midpoint_nt) / width_nt)
+        if self.use_gene_specific_ejc:
+            row_midpoint = pd.to_numeric(
+                table["nmd_shape_pe_midpoint_nt"], errors="coerce"
+            ).to_numpy(dtype=float)
+            row_width = pd.to_numeric(
+                table["nmd_shape_pe_width_nt"], errors="coerce"
+            ).to_numpy(dtype=float)
+            row_midpoint = np.where(np.isfinite(row_midpoint), row_midpoint, midpoint_nt)
+            row_width = np.where(
+                np.isfinite(row_width) & (row_width > 0), row_width, width_nt
+            )
+            transition = self._sigmoid((distance - row_midpoint) / row_width)
+        else:
+            transition = self._sigmoid((distance - midpoint_nt) / width_nt)
         junction_effect = 1.0 - np.exp(-junction_saturation * np.maximum(junction_count, 0.0))
         return amplitude * transition * junction_effect
 
@@ -165,46 +339,29 @@ class NMDShapeRegressor:
             return np.linalg.lstsq(design.T @ design + penalty, design.T @ target, rcond=None)[0]
 
     def fit(self, table: pd.DataFrame, label_col: str = "NMDeff_Norm") -> "NMDShapeRegressor":
-        """Fit nonlinear EJC parameters and penalized additive coefficients."""
+        """Fit ridge-penalized amplitudes for fixed biological basis functions."""
         self._validate(table)
         if label_col not in table:
             raise ValueError(f"NMD-shape input is missing target column: {label_col}")
         target = pd.to_numeric(table[label_col], errors="coerce").to_numpy(dtype=float)
         if not np.isfinite(target).all():
             raise ValueError(f"NMD-shape target {label_col} contains missing or non-numeric values")
-        design = self._linear_design(table, fit=True)
-
-        def objective(parameters: np.ndarray) -> float:
-            residual_target = target - self._ejc_component(table, parameters)
-            coefficients = self._ridge_coefficients(design, residual_target)
-            residuals = residual_target - design @ coefficients
-            return float(np.mean(residuals ** 2) + self.ridge_penalty * np.sum(coefficients[1:] ** 2))
-
-        result = minimize(
-            objective,
-            x0=np.array([0.5, 50.0, 15.0, 1.0]),
-            method="L-BFGS-B",
-            bounds=((0.0, 5.0), (0.0, 150.0), (1.0, 100.0), (0.05, 5.0)),
+        design, names = self._linear_design(table, fit=True)
+        ejc_basis = self._ejc_component(
+            table,
+            (
+                1.0,
+                self.ejc_parameters_["midpoint_nt"],
+                self.ejc_parameters_["width_nt"],
+                self.ejc_parameters_["junction_saturation"],
+            ),
         )
-        if not result.success:
-            raise RuntimeError(f"NMD-shape EJC optimization failed: {result.message}")
-        self.ejc_parameters_ = dict(
-            zip(("amplitude", "midpoint_nt", "width_nt", "junction_saturation"), result.x)
+        coefficients = self._ridge_coefficients(
+            np.column_stack([design, ejc_basis]),
+            target,
         )
-        coefficients = self._ridge_coefficients(design, target - self._ejc_component(table, result.x))
-        names = [
-            "intercept",
-            "regional_last_exon",
-            "regional_start_distance_transition",
-            "regional_exon_length_transition",
-            "regional_near_final_junction",
-            "long_exon_log_length",
-            "long_exon_log_length_x_relative_position",
-            "long_exon_distal_hinge",
-            *[f"context_{column}" for column in self._NUMERIC_CONTEXT_COLUMNS],
-            *[f"context_stop_type_{stop_type}" for stop_type in self.stop_types_[1:]],
-        ]
-        self.linear_coefficients_ = dict(zip(names, coefficients))
+        self.linear_coefficients_ = dict(zip(names, coefficients[:-1]))
+        self.ejc_parameters_["amplitude"] = float(coefficients[-1])
         self.is_fitted_ = True
         return self
 
@@ -213,21 +370,52 @@ class NMDShapeRegressor:
         if not self.is_fitted_:
             raise ValueError("Fit NMDShapeRegressor before predicting")
         self._validate(table)
-        design = self._linear_design(table, fit=False)
-        coefficients = np.fromiter(self.linear_coefficients_.values(), dtype=float)
-        ejc = self._ejc_component(table, list(self.ejc_parameters_.values()))
-        regional = design[:, 1:5] @ coefficients[1:5]
-        long_exon = design[:, 5:8] @ coefficients[5:8]
-        context = design[:, 8:] @ coefficients[8:]
+        design, names = self._linear_design(table, fit=False)
+        coefficients = np.array([self.linear_coefficients_[name] for name in names])
+        ejc = self._ejc_component(
+            table,
+            (
+                self.ejc_parameters_["amplitude"],
+                self.ejc_parameters_["midpoint_nt"],
+                self.ejc_parameters_["width_nt"],
+                self.ejc_parameters_["junction_saturation"],
+            ),
+        )
+        contribution = {
+            name: design[:, index] * coefficients[index]
+            for index, name in enumerate(names)
+        }
+        regional = contribution["regional_last_exon"]
+        start_proximal = sum(
+            values
+            for name, values in contribution.items()
+            if name.startswith("start_proximal_")
+        )
+        long_exon = sum(
+            values for name, values in contribution.items() if name.startswith("long_exon_")
+        )
+        context = sum(
+            values
+            for name, values in contribution.items()
+            if name.startswith(("context_", "reinitiation_"))
+        )
         intercept = np.repeat(coefficients[0], len(table))
         return pd.DataFrame(
             {
                 "nmd_shape_intercept": intercept,
                 "nmd_shape_ejc": ejc,
                 "nmd_shape_regional": regional,
+                "nmd_shape_start_proximal": start_proximal,
                 "nmd_shape_long_exon": long_exon,
                 "nmd_shape_context": context,
-                "nmd_shape_prediction": intercept + ejc + regional + long_exon + context,
+                "nmd_shape_prediction": (
+                    intercept
+                    + ejc
+                    + regional
+                    + start_proximal
+                    + long_exon
+                    + context
+                ),
             },
             index=table.index,
         )

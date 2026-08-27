@@ -686,8 +686,9 @@ def plot_from_table(df):
     """
     logger.info("Creating boxplot...")
 
-    models = ['NMDetective-AI', 'NMDetective-A', 'NMDetective-B', 'Global logistic']
-    colors = [MODEL_AI_COLOR, MODEL_A_COLOR, MODEL_B_COLOR, DMS_SIGMOID_COLOR]
+    models = ['NMDetective-AI', 'NMDetective-B', 'Global logistic']
+    display_names = ['NMDetective-AI', 'NMDetective-B (refit)', 'Global logistic']
+    colors = [MODEL_AI_COLOR, MODEL_B_COLOR, DMS_SIGMOID_COLOR]
     ylabel = {
         'r2': 'R²',
         'rse': 'Relative Squared Error',
@@ -698,7 +699,7 @@ def plot_from_table(df):
     data_for_plot = [df[model].dropna().values for model in models]
 
     fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    bp = ax.boxplot(data_for_plot, labels=models, patch_artist=True,
+    bp = ax.boxplot(data_for_plot, labels=display_names, patch_artist=True,
                     showmeans=True, meanline=False,
                     meanprops=dict(marker='D', markerfacecolor='red',
                                   markeredgecolor='red', markersize=6))
@@ -724,9 +725,9 @@ def plot_from_table(df):
         ax.set_ylim(0, 2.0)
 
     summary_text = f"n={len(df)} genes\n"
-    for model in models:
+    for model, display_name in zip(models, display_names):
         values = df[model].dropna()
-        summary_text += f"{model}: μ={values.mean():.3f}, m={values.median():.3f} (n={len(values)})\n"
+        summary_text += f"{display_name}: μ={values.mean():.3f}, m={values.median():.3f} (n={len(values)})\n"
 
     ax.text(0.98, 0.02, summary_text.strip(),
             transform=ax.transAxes, fontsize=14,
@@ -743,7 +744,7 @@ def plot_from_table(df):
 
 def compute_summary_stats(df):
     """Compute summary statistics for all models."""
-    models = ['NMDetective-AI', 'NMDetective-A', 'NMDetective-B', 'Global logistic', 'Clustered logistic']
+    models = ['NMDetective-AI', 'NMDetective-B', 'Global logistic', 'Clustered logistic']
     summary_rows = []
     for model in models:
         if model in df.columns:
@@ -751,7 +752,7 @@ def compute_summary_stats(df):
             if len(values) > 0:
                 q1, q3 = values.quantile(0.25), values.quantile(0.75)
                 summary_rows.append({
-                    'model': model,
+                    'model': 'NMDetective-B (refit)' if model == 'NMDetective-B' else model,
                     'metric': METRIC_TO_PLOT,
                     'n': len(values),
                     'mean': values.mean(),

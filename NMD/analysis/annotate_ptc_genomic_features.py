@@ -14,11 +14,11 @@ from loguru import logger
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 INPUT_DIR = PROJECT_DIR / "data" / "processed" / "PTC"
-OUTPUT_DIR = PROJECT_DIR / "reviews" / "nmd_shape" / "inputs"
+OUTPUT_DIR = INPUT_DIR / "nmd_shape_annotations"
 INPUT_PATHS = {
-    "somatic_TCGA": INPUT_DIR / "somatic_TCGA_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
-    "germline_TCGA": INPUT_DIR / "germline_TCGA_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
-    "GTEx": INPUT_DIR / "GTEx_cv_phase3_profile_aware_no_tpm_chr1_chr17.csv",
+    "somatic_TCGA": INPUT_DIR / "somatic_TCGA.csv",
+    "germline_TCGA": INPUT_DIR / "germline_TCGA.csv",
+    "GTEx": INPUT_DIR / "GTEx.csv",
 }
 GENCODE_VERSION = "gencode.v26"
 STOP_CODONS = {"TAA", "TAG", "TGA"}
@@ -116,6 +116,12 @@ def _stop_features(mutant_cds: str, ptc_cds_position: int) -> Dict[str, Any]:
         "gencode_v26_nearest_downstream_aug_distance_nt": pd.NA,
         "gencode_v26_nearest_downstream_aug_kozak_matches": pd.NA,
         "gencode_v26_nearest_downstream_aug_kozak_context": pd.NA,
+        "gencode_v26_has_downstream_inframe_aug": 0,
+        "gencode_v26_nearest_downstream_inframe_aug_distance_nt": pd.NA,
+        "gencode_v26_nearest_downstream_inframe_aug_kozak_matches": pd.NA,
+        "gencode_v26_nearest_downstream_inframe_aug_kozak_context": pd.NA,
+        "gencode_v26_downstream_inframe_orf_length_codons": pd.NA,
+        "gencode_v26_downstream_inframe_orf_has_stop": pd.NA,
     }
     if codon_start >= 3:
         result["gencode_v26_upstream_amino_acid"] = {
@@ -145,6 +151,42 @@ def _stop_features(mutant_cds: str, ptc_cds_position: int) -> Dict[str, Any]:
             result["gencode_v26_nearest_downstream_aug_kozak_matches"] = int(
                 mutant_cds[aug_start - 3] in {"A", "G"}
             ) + int(mutant_cds[aug_start + 3] == "G")
+
+    inframe_aug_offset = next(
+        (
+            offset
+            for offset in range(0, len(downstream_sequence) - 2, 3)
+            if downstream_sequence[offset:offset + 3] == "ATG"
+        ),
+        None,
+    )
+    if inframe_aug_offset is not None:
+        inframe_aug_start = codon_start + 3 + inframe_aug_offset
+        result["gencode_v26_has_downstream_inframe_aug"] = 1
+        result["gencode_v26_nearest_downstream_inframe_aug_distance_nt"] = inframe_aug_offset
+        context_start = max(0, inframe_aug_start - 3)
+        result["gencode_v26_nearest_downstream_inframe_aug_kozak_context"] = mutant_cds[
+            context_start:inframe_aug_start + 4
+        ]
+        if inframe_aug_start >= 3 and inframe_aug_start + 3 < len(mutant_cds):
+            result["gencode_v26_nearest_downstream_inframe_aug_kozak_matches"] = int(
+                mutant_cds[inframe_aug_start - 3] in {"A", "G"}
+            ) + int(mutant_cds[inframe_aug_start + 3] == "G")
+        downstream_stop_start = next(
+            (
+                position
+                for position in range(inframe_aug_start + 3, len(mutant_cds) - 2, 3)
+                if mutant_cds[position:position + 3] in STOP_CODONS
+            ),
+            None,
+        )
+        orf_end = downstream_stop_start if downstream_stop_start is not None else len(mutant_cds)
+        result["gencode_v26_downstream_inframe_orf_length_codons"] = (
+            orf_end - inframe_aug_start
+        ) // 3
+        result["gencode_v26_downstream_inframe_orf_has_stop"] = int(
+            downstream_stop_start is not None
+        )
     return result
 
 
@@ -159,6 +201,12 @@ def _missing_stop_features() -> Dict[str, Any]:
         "gencode_v26_nearest_downstream_aug_distance_nt": pd.NA,
         "gencode_v26_nearest_downstream_aug_kozak_matches": pd.NA,
         "gencode_v26_nearest_downstream_aug_kozak_context": pd.NA,
+        "gencode_v26_has_downstream_inframe_aug": pd.NA,
+        "gencode_v26_nearest_downstream_inframe_aug_distance_nt": pd.NA,
+        "gencode_v26_nearest_downstream_inframe_aug_kozak_matches": pd.NA,
+        "gencode_v26_nearest_downstream_inframe_aug_kozak_context": pd.NA,
+        "gencode_v26_downstream_inframe_orf_length_codons": pd.NA,
+        "gencode_v26_downstream_inframe_orf_has_stop": pd.NA,
     }
 
 
@@ -234,7 +282,7 @@ def annotate_table(input_path: Path, output_path: Path, genome: Genome) -> None:
 
 
 def main() -> None:
-    """Annotate the exact phase-3 NMD-shape split tables with GENCODE v26."""
+    """Annotate the processed NMD-shape input tables with GENCODE v26."""
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     genome = Genome(GENCODE_VERSION)
     for input_name, input_path in INPUT_PATHS.items():

@@ -306,13 +306,12 @@ def apply_chrX_exclusion(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFram
 
 def join_purity_ploidy(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
     """
-    Join per-sample ABSOLUTE tumor purity/ploidy estimates (somatic only, R2#3 / R3).
+    Join per-sample ABSOLUTE tumor purity/ploidy estimates for somatic quality control.
 
     Matches on the 12-character TCGA patient barcode (e.g. TCGA-AX-A2HA), since the PTC tables
     only carry the patient-level barcode while the purity file is keyed by sample-level barcodes
     (`array` column, patient + sample-type, e.g. TCGA-AX-A2HA-01). Adds `purity`/`ploidy` columns
-    (NaN if no match) that can then be used in `regression_predictors` and/or the
-    min_tumor_purity/max_tumor_ploidy sensitivity filters.
+    used by the min_tumor_purity/max_tumor_ploidy quality-control filter.
 
     Args:
         df: DataFrame with PTC data (must have a `TCGA_barcode` column)
@@ -347,8 +346,10 @@ def join_purity_ploidy(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
 
 def apply_purity_ploidy_sensitivity_filter(df: pd.DataFrame, config: DatasetConfig) -> pd.DataFrame:
     """
-    Optional sensitivity filter dropping low-purity / high-ploidy tumor samples (R2#3 / R3).
-    Requires `join_purity_ploidy` to have been run first. No-op if both thresholds are None.
+    Drop unmatched, low-purity, or highly polyploid tumor samples.
+
+    Requires `join_purity_ploidy` to have been run first. A configured threshold requires a
+    matched ABSOLUTE call, because samples without either estimate cannot pass this QC step.
 
     Args:
         df: DataFrame with `purity`/`ploidy` columns already joined
@@ -362,11 +363,11 @@ def apply_purity_ploidy_sensitivity_filter(df: pd.DataFrame, config: DatasetConf
     df = df.copy()
     mask = pd.Series(True, index=df.index)
     if config.min_tumor_purity is not None:
-        mask &= df["purity"].isna() | (df["purity"] >= config.min_tumor_purity)
+        mask &= df["purity"].ge(config.min_tumor_purity)
     if config.max_tumor_ploidy is not None:
-        mask &= df["ploidy"].isna() | (df["ploidy"] <= config.max_tumor_ploidy)
+        mask &= df["ploidy"].le(config.max_tumor_ploidy)
     logger.info(
-        f"Purity/ploidy sensitivity filter (purity>={config.min_tumor_purity}, "
+        f"Purity/ploidy quality-control filter (purity>={config.min_tumor_purity}, "
         f"ploidy<={config.max_tumor_ploidy}): {len(df)} -> {mask.sum()} rows"
     )
     return df[mask]

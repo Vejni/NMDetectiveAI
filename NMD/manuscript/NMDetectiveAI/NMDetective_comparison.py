@@ -32,10 +32,12 @@ from NMD.config import (
 from NMD.manuscript.output import get_paths
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
-from NMD.modeling.models.NMDetectiveA import NMDetectiveA
 from NMD.modeling.models.NMDetectiveB import NMDetectiveB
 from NMD.modeling.models.NMDetectiveB_original import NMDetectiveB_original
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
+from NMD.modeling.models.PublishedNMDetectiveA import (
+    lookup_published_nmdetective_a,
+)
 from NMD.utils import load_model, collate_fn
 
 
@@ -199,11 +201,12 @@ def process_data():
         len(df_somatic_val),
         len(df_germline_val),
     )
-    
-    # Train NMDetective-A (Random Forest)
-    logger.info("Training NMDetective-A (Random Forest)...")
-    nmdetective_a = NMDetectiveA(n_estimators=100, random_state=42)
-    nmdetective_a.fit(df_train, label_col="NMD")
+    df_tcga_val = pd.concat(
+        [df_somatic_val, df_germline_val],
+        ignore_index=True,
+    )
+    seq_tcga_val = seq_somatic_val + seq_germline_val
+    logger.info("Joint TCGA validation cohort: {} variants", len(df_tcga_val))
     
     # Train NMDetective-B (Decision Tree)
     logger.info("Training NMDetective-B (Decision Tree)...")
@@ -228,21 +231,33 @@ def process_data():
     # Evaluate on all datasets (excluding train set)
     results = []
     datasets = [
-        ("Somatic TCGA\n(validation set)", df_somatic_val, seq_somatic_val),
-        ("Germline TCGA\n(validation set)", df_germline_val, seq_germline_val),
+        ("TCGA somatic + germline\n(validation set)", df_tcga_val, seq_tcga_val),
         ("GTEx", df_gtex, seq_gtex),
     ]
     
     for dataset_name, df, sequences in datasets:
         logger.info(f"Evaluating on {dataset_name}...")
+
+        legacy_a_audit = lookup_published_nmdetective_a(df)
+        eligible_mask = legacy_a_audit["legacy_a_status"].str.startswith("matched_")
+        if not eligible_mask.any():
+            raise ValueError(f"{dataset_name}: no variants have an unambiguous published NMDetective-A score")
+        if legacy_a_audit.loc[eligible_mask, "legacy_a_prediction"].isna().any():
+            raise ValueError(f"{dataset_name}: a matched NMDetective-A score is missing")
+        logger.info(
+            "  Published NMDetective-A coverage: {}/{} variants; exclusions: {}",
+            int(eligible_mask.sum()),
+            len(eligible_mask),
+            legacy_a_audit.loc[~eligible_mask, "legacy_a_status"].value_counts().to_dict(),
+        )
+
+        # Original published NMDetective-A predictions from the downloaded GTF.
+        pred_a = legacy_a_audit.loc[eligible_mask, "legacy_a_prediction"].to_numpy()
+        r2_a = r2_score(df.loc[eligible_mask, 'NMD'], pred_a)
+        spearman_a = spearmanr(df.loc[eligible_mask, 'NMD'], pred_a)[0]
+        pearson_a = pearsonr(df.loc[eligible_mask, 'NMD'], pred_a)[0]
         
-        # NMDetective-A predictions
-        pred_a = nmdetective_a.predict(df)
-        r2_a = r2_score(df['NMD'], pred_a)
-        spearman_a = spearmanr(df['NMD'], pred_a)[0]
-        pearson_a = pearsonr(df['NMD'], pred_a)[0]
-        
-        # NMDetective-B predictions
+        # Preserve the established full-cohort evaluation for every other model.
         pred_b = nmdetective_b.predict(df)
         r2_b = r2_score(df['NMD'], pred_b)
         spearman_b = spearmanr(df['NMD'], pred_b)[0]
@@ -267,6 +282,8 @@ def process_data():
         
         results.append({
             'Dataset': dataset_name,
+            'NMDetective-A evaluation n': int(eligible_mask.sum()),
+            'NMDetective-A excluded': len(df) - int(eligible_mask.sum()),
             'NMDetective-A R²': r2_a,
             'NMDetective-A Spearman': spearman_a,
             'NMDetective-A Pearson': pearson_a,
@@ -307,20 +324,20 @@ def plot_from_table(results_df):
     
     # Extract R² and Spearman values for each model
     r2_a = results_df['NMDetective-A R²'].values
-    r2_b = results_df['NMDetective-B R²'].values
     r2_b_original = results_df['NMDetective-B_original R²'].values
+    r2_b = results_df['NMDetective-B R²'].values
     r2_ai = results_df['NMDetective-AI R²'].values
     
     spearman_a = results_df['NMDetective-A Spearman'].values
-    spearman_b = results_df['NMDetective-B Spearman'].values
     spearman_b_original = results_df['NMDetective-B_original Spearman'].values
+    spearman_b = results_df['NMDetective-B Spearman'].values
     spearman_ai = results_df['NMDetective-AI Spearman'].values
     
     # Calculate the difference (Spearman - R²) for stacking
     # Bottom bar will be R², top will be the difference to reach Spearman
     diff_a = spearman_a - r2_a
-    diff_b = spearman_b - r2_b
     diff_b_original = spearman_b_original - r2_b_original
+    diff_b = spearman_b - r2_b
     diff_ai = spearman_ai - r2_ai
     
     x = np.arange(len(datasets))
@@ -330,38 +347,37 @@ def plot_from_table(results_df):
     # Bottom: R²
     bars_r2_a = ax.bar(x - 1.5*width, r2_a, width, 
                        label='NMDetective-A (R²)', color=NMDETECTIVE_A_COLOR, alpha=0.6)
-    bars_r2_b = ax.bar(x - 0.5*width, r2_b, width,
-                       label='NMDetective-B (R²)', color=NMDETECTIVE_B_COLOR, alpha=0.6)
-    bars_r2_b_original = ax.bar(x + 0.5*width, r2_b_original, width,
+    bars_r2_b_original = ax.bar(x - 0.5*width, r2_b_original, width,
                        label='NMDetective-B_original (R²)', color=NMDETECTIVE_B_ORIGINAL_COLOR, alpha=0.6)
+    bars_r2_b = ax.bar(x + 0.5*width, r2_b, width,
+                       label='NMDetective-B (R²)', color=NMDETECTIVE_B_COLOR, alpha=0.6)
     bars_r2_ai = ax.bar(x + 1.5*width, r2_ai, width,
                         label='NMDetective-AI (R²)', color=NMDETECTIVE_AI_COLOR, alpha=0.6)
     
     # Top: Difference to reach Spearman correlation
     bars_diff_a = ax.bar(x - 1.5*width, diff_a, width, bottom=r2_a,
                          label='NMDetective-A (Spearman)', color=NMDETECTIVE_A_COLOR, alpha=1.0)
-    bars_diff_b = ax.bar(x - 0.5*width, diff_b, width, bottom=r2_b,
-                         label='NMDetective-B (Spearman)', color=NMDETECTIVE_B_COLOR, alpha=1.0)
-    bars_diff_b_original = ax.bar(x + 0.5*width, diff_b_original, width, bottom=r2_b_original,
+    bars_diff_b_original = ax.bar(x - 0.5*width, diff_b_original, width, bottom=r2_b_original,
                          label='NMDetective-B_original (Spearman)', color=NMDETECTIVE_B_ORIGINAL_COLOR, alpha=1.0)
+    bars_diff_b = ax.bar(x + 0.5*width, diff_b, width, bottom=r2_b,
+                         label='NMDetective-B (Spearman)', color=NMDETECTIVE_B_COLOR, alpha=1.0)
     bars_diff_ai = ax.bar(x + 1.5*width, diff_ai, width, bottom=r2_ai,
                           label='NMDetective-AI (Spearman)', color=NMDETECTIVE_AI_COLOR, alpha=1.0)
     
     # Add value labels on bars (Spearman values at top)
-    for i, (sp_a, sp_b, sp_c, sp_ai) in enumerate(zip(spearman_a, spearman_b, spearman_b_original, spearman_ai)):
+    for i, (sp_a, sp_b_original, sp_b, sp_ai) in enumerate(zip(spearman_a, spearman_b_original, spearman_b, spearman_ai)):
         ax.text(i - 1.5*width, sp_a + 0.02, f'{sp_a:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
-        ax.text(i - 0.5*width, sp_b + 0.02, f'{sp_b:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
-        ax.text(i + 0.5*width, sp_c + 0.02, f'{sp_c:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
+        ax.text(i - 0.5*width, sp_b_original + 0.02, f'{sp_b_original:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
+        ax.text(i + 0.5*width, sp_b + 0.02, f'{sp_b:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
         ax.text(i + 1.5*width, sp_ai + 0.02, f'{sp_ai:.2f}', ha='center', va='bottom', fontsize=12, fontweight='bold')
     
     # Add R² value labels (in middle of bottom bars)
-    for i, (r2a, r2b, r2b_original_val, r2ai_val) in enumerate(zip(r2_a, r2_b, r2_b_original, r2_ai)):
-        if r2a > 0.08:  # Only show if bar is tall enough
-            ax.text(i - 1.5*width, r2a / 2, f'{r2a:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
-        if r2b > 0.08:
-            ax.text(i - 0.5*width, r2b / 2, f'{r2b:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
+    for i, (r2a, r2b_original_val, r2b, r2ai_val) in enumerate(zip(r2_a, r2_b_original, r2_b, r2_ai)):
+        ax.text(i - 1.5*width, max(r2a / 2, 0.015), f'{r2a:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
         if r2b_original_val > 0.08:
-            ax.text(i + 0.5*width, r2b_original_val / 2, f'{r2b_original_val:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
+            ax.text(i - 0.5*width, r2b_original_val / 2, f'{r2b_original_val:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
+        if r2b > 0.08:
+            ax.text(i + 0.5*width, r2b / 2, f'{r2b:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
         if r2ai_val > 0.08:
             ax.text(i + 1.5*width, r2ai_val / 2, f'{r2ai_val:.2f}', ha='center', va='center', fontsize=12, fontweight='bold')
     
@@ -373,9 +389,9 @@ def plot_from_table(results_df):
     # Create custom legend with clearer grouping
     from matplotlib.patches import Patch
     legend_elements = [
-        Patch(facecolor=NMDETECTIVE_A_COLOR, alpha=1.0, label='NMDetective-A (refit to combined TCGA training data)'),
-        Patch(facecolor=NMDETECTIVE_B_COLOR, alpha=1.0, label='NMDetective-B (refit to combined TCGA training data)'),
-        Patch(facecolor=NMDETECTIVE_B_ORIGINAL_COLOR, alpha=1.0, label='NMDetective-B (original predictions from published model)'),
+        Patch(facecolor=NMDETECTIVE_A_COLOR, alpha=1.0, label='NMDetective-A (original predictions from published model)'),
+        Patch(facecolor=NMDETECTIVE_B_ORIGINAL_COLOR, alpha=1.0, label='NMDetective-B (original predictions)'),
+        Patch(facecolor=NMDETECTIVE_B_COLOR, alpha=1.0, label='NMDetective-B (refit in this study)'),
         Patch(facecolor=NMDETECTIVE_AI_COLOR, alpha=1.0, label='NMDetective-AI'),
         Patch(facecolor='gray', alpha=1.0, label='Spearman ρ (top)'),
         Patch(facecolor='gray', alpha=0.6, label='R² (bottom)'),

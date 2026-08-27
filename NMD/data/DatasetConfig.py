@@ -56,9 +56,10 @@ class DatasetConfig:
     # which manifests as spurious monoallelic expression unrelated to NMD.
     exclude_chrX: bool = True
 
-    # ===== Tumor purity / ploidy correction (somatic only, R2#3 / R3) =====
+    # ===== Tumor purity / ploidy quality control (somatic only) =====
     # Joins per-sample ABSOLUTE purity/ploidy calls (keyed on the 12-char TCGA patient barcode)
-    # and exposes them as "purity"/"ploidy" columns usable in `regression_predictors` below.
+    # and removes unmatched samples, low-purity tumors, and highly polyploid tumors before model
+    # fitting. These calls are intentionally not used as regression covariates.
     apply_purity_ploidy_join: bool = True
     purity_ploidy_file: Optional[Path] = Path(
         "/g/strcombio/fsupek_cancer1/gpalou/TCGA_purity/TCGA_purity.txt"
@@ -112,7 +113,7 @@ class DatasetConfig:
             "ploidy",
         ]
     )  # Options: "tissue_PCs", "RNAHalfLife", "VAF", "LOUEF_score", "coeff_var",
-    # "median_TPM_exp_transcript", "purity", "ploidy" (needs apply_purity_ploidy_join=True),
+    # "median_TPM_exp_transcript", "purity", "ploidy",
     # "PTC_CDS_exon_length" (CDS-length proxy), "PTC_CDS_exon_num" (exon-number proxy) -
     # see R1#9 sensitivity analysis on whether these confounds absorb genuine NMD signal.
 
@@ -173,7 +174,7 @@ class DatasetConfig:
             f.write("=== Chromosome X Exclusion ===\n")
             f.write(f"exclude_chrX: {self.exclude_chrX}\n\n")
 
-            f.write("=== Tumor Purity / Ploidy Correction (somatic only) ===\n")
+            f.write("=== Tumor Purity / Ploidy Quality Control (somatic only) ===\n")
             f.write(f"apply_purity_ploidy_join: {self.apply_purity_ploidy_join}\n")
             f.write(f"purity_ploidy_file: {self.purity_ploidy_file}\n")
             f.write(f"min_tumor_purity: {self.min_tumor_purity}\n")
