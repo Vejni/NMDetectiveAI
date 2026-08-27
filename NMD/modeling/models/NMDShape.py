@@ -1,6 +1,6 @@
 """Interpretable additive regression for normalized NMD efficiency."""
 
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -30,11 +30,15 @@ class NMDShapeRegressor:
         "RNAHalfLife",
         "gencode_v26_transcript_exon_count",
     )
+    _DEFAULT_NUMERIC_CONTEXT_COLUMNS = (
+        "gencode_v26_distance_to_normal_stop_nt",
+        "RNAHalfLife",
+    )
 
     def __init__(
         self,
         ridge_penalty: float = 1.0,
-        long_exon_hinge_nt: int = 2000,
+        long_exon_hinge_nt: Optional[int] = 500,
         use_start_clusters: bool = False,
         use_gene_specific_ejc: bool = False,
         use_long_exon_pca: bool = False,
@@ -43,6 +47,14 @@ class NMDShapeRegressor:
         start_width_nt: float = 40.0,
         ejc_midpoint_nt: float = 55.0,
         ejc_width_nt: float = 3.0,
+        use_last_exon: bool = False,
+        numeric_context_columns: Optional[Tuple[str, ...]] = None,
+        use_stop_type: bool = True,
+        use_junction_count_weighting: bool = True,
+        use_start_proximal: bool = True,
+        use_long_exon: bool = True,
+        use_ejc: bool = True,
+        use_b_leaf_interactions: bool = False,
     ) -> None:
         """Initialize a staged NMD-shape model with fixed structural choices."""
         self.ridge_penalty = ridge_penalty
@@ -51,6 +63,18 @@ class NMDShapeRegressor:
         self.use_gene_specific_ejc = use_gene_specific_ejc
         self.use_long_exon_pca = use_long_exon_pca
         self.use_gated_reinitiation = use_gated_reinitiation
+        self.use_last_exon = use_last_exon
+        self.numeric_context_columns = (
+            self._DEFAULT_NUMERIC_CONTEXT_COLUMNS
+            if numeric_context_columns is None
+            else numeric_context_columns
+        )
+        self.use_stop_type = use_stop_type
+        self.use_junction_count_weighting = use_junction_count_weighting
+        self.use_start_proximal = use_start_proximal
+        self.use_long_exon = use_long_exon
+        self.use_ejc = use_ejc
+        self.use_b_leaf_interactions = use_b_leaf_interactions
         self.ejc_parameters_: Dict[str, float] = {
             "amplitude": np.nan,
             "midpoint_nt": ejc_midpoint_nt,
@@ -104,7 +128,7 @@ class NMDShapeRegressor:
 
     def _prepare_context(self, table: pd.DataFrame, fit: bool) -> np.ndarray:
         context_columns = []
-        numeric_columns = list(self._NUMERIC_CONTEXT_COLUMNS)
+        numeric_columns = list(self.numeric_context_columns)
         if self.use_long_exon_pca:
             numeric_columns.extend(
                 [
@@ -138,16 +162,19 @@ class NMDShapeRegressor:
                 ((values - self.context_medians_[column]) / self.context_scales_[column]).to_numpy()
             )
 
-        stop_types = table["gencode_v26_stop_type"].fillna("unknown").astype(str)
-        if fit:
-            self.stop_types_ = sorted(stop_types.unique().tolist())
-        for stop_type in self.stop_types_[1:]:
-            context_columns.append(stop_types.eq(stop_type).astype(float).to_numpy())
+        if self.use_stop_type:
+            stop_types = table["gencode_v26_stop_type"].fillna("unknown").astype(str)
+            if fit:
+                self.stop_types_ = sorted(stop_types.unique().tolist())
+            for stop_type in self.stop_types_[1:]:
+                context_columns.append(stop_types.eq(stop_type).astype(float).to_numpy())
+        if not context_columns:
+            return np.empty((len(table), 0))
         return np.column_stack(context_columns)
 
     def _context_names(self) -> List[str]:
         """Return context coefficient names in design-matrix order."""
-        numeric_columns = list(self._NUMERIC_CONTEXT_COLUMNS)
+        numeric_columns = list(self.numeric_context_columns)
         if self.use_long_exon_pca:
             numeric_columns.extend(
                 [
@@ -195,9 +222,14 @@ class NMDShapeRegressor:
             * relative_position
             / (1.0 + np.maximum(exon_length - 500.0, 0.0) / 1000.0)
         )
+        terminal_length_gate = (
+            np.ones(len(table))
+            if self.long_exon_hinge_nt is None
+            else self._sigmoid((exon_length - self.long_exon_hinge_nt) / 150.0)
+        )
         terminal_500nt = (
             internal_exon
-            * self._sigmoid((exon_length - self.long_exon_hinge_nt) / 150.0)
+            * terminal_length_gate
             * self._sigmoid((500.0 - distance_to_exon_3prime_end) / 75.0)
         )
 
@@ -229,6 +261,9 @@ class NMDShapeRegressor:
         else:
             start_columns = [start_escape]
             start_names = ["start_proximal_escape"]
+        if not self.use_start_proximal:
+            start_columns = []
+            start_names = []
 
         if self.use_gated_reinitiation:
             has_aug = pd.to_numeric(
@@ -277,27 +312,72 @@ class NMDShapeRegressor:
         if not all(np.isfinite(values).all() for values in structural_values):
             raise ValueError("NMD-shape structural features contain missing or non-numeric values")
         context = self._prepare_context(table, fit=fit)
+        regional_columns = [last_exon] if self.use_last_exon else []
+        regional_names = ["regional_last_exon"] if self.use_last_exon else []
+        if self.use_b_leaf_interactions:
+            within_50nt = pd.to_numeric(
+                table["50ntToLastEJ"], errors="coerce"
+            ).to_numpy(dtype=float)
+            b_last_exon = last_exon > 0
+            b_start_proximal = (~b_last_exon) & (distance_to_start < 150)
+            b_long_exon = (
+                (~b_last_exon)
+                & (~b_start_proximal)
+                & (exon_length > 407)
+            )
+            b_near_junction = (
+                (~b_last_exon)
+                & (~b_start_proximal)
+                & (~b_long_exon)
+                & (within_50nt > 0)
+            )
+            b_leaf_columns = [
+                b_last_exon.astype(float),
+                b_start_proximal.astype(float),
+                b_long_exon.astype(float),
+                b_near_junction.astype(float),
+            ]
+            b_leaf_names = [
+                "b_leaf_last_exon",
+                "b_leaf_start_proximal",
+                "b_leaf_long_exon",
+                "b_leaf_near_junction",
+            ]
+        else:
+            b_leaf_columns = []
+            b_leaf_names = []
+        long_exon_columns = (
+            [long_exon_gate, log_excess_length, attenuated_position, terminal_500nt]
+            if self.use_long_exon
+            else []
+        )
+        long_exon_names = (
+            [
+                "long_exon_gate",
+                "long_exon_log_excess_length",
+                "long_exon_attenuated_position",
+                "long_exon_terminal_500nt",
+            ]
+            if self.use_long_exon
+            else []
+        )
         names = [
             "intercept",
-            "regional_last_exon",
+            *regional_names,
+            *b_leaf_names,
             *start_names,
             *reinitiation_names,
-            "long_exon_gate",
-            "long_exon_log_excess_length",
-            "long_exon_attenuated_position",
-            "long_exon_terminal_500nt",
+            *long_exon_names,
             *self._context_names(),
         ]
         design = np.column_stack(
             [
                 np.ones(len(table)),
-                last_exon,
+                *regional_columns,
+                *b_leaf_columns,
                 *start_columns,
                 *reinitiation_columns,
-                long_exon_gate,
-                log_excess_length,
-                attenuated_position,
-                terminal_500nt,
+                *long_exon_columns,
                 context,
             ]
         )
@@ -327,7 +407,12 @@ class NMDShapeRegressor:
             transition = self._sigmoid((distance - row_midpoint) / row_width)
         else:
             transition = self._sigmoid((distance - midpoint_nt) / width_nt)
-        junction_effect = 1.0 - np.exp(-junction_saturation * np.maximum(junction_count, 0.0))
+        if self.use_junction_count_weighting:
+            junction_effect = 1.0 - np.exp(
+                -junction_saturation * np.maximum(junction_count, 0.0)
+            )
+        else:
+            junction_effect = (junction_count > 0).astype(float)
         return amplitude * transition * junction_effect
 
     def _ridge_coefficients(self, design: np.ndarray, target: np.ndarray) -> np.ndarray:
@@ -356,12 +441,13 @@ class NMDShapeRegressor:
                 self.ejc_parameters_["junction_saturation"],
             ),
         )
-        coefficients = self._ridge_coefficients(
-            np.column_stack([design, ejc_basis]),
-            target,
+        fit_design = np.column_stack([design, ejc_basis]) if self.use_ejc else design
+        coefficients = self._ridge_coefficients(fit_design, target)
+        linear_coefficients = coefficients[:-1] if self.use_ejc else coefficients
+        self.linear_coefficients_ = dict(zip(names, linear_coefficients))
+        self.ejc_parameters_["amplitude"] = (
+            float(coefficients[-1]) if self.use_ejc else 0.0
         )
-        self.linear_coefficients_ = dict(zip(names, coefficients[:-1]))
-        self.ejc_parameters_["amplitude"] = float(coefficients[-1])
         self.is_fitted_ = True
         return self
 
@@ -385,7 +471,11 @@ class NMDShapeRegressor:
             name: design[:, index] * coefficients[index]
             for index, name in enumerate(names)
         }
-        regional = contribution["regional_last_exon"]
+        regional = contribution.get("regional_last_exon", np.zeros(len(table))) + sum(
+            values
+            for name, values in contribution.items()
+            if name.startswith("b_leaf_")
+        )
         start_proximal = sum(
             values
             for name, values in contribution.items()

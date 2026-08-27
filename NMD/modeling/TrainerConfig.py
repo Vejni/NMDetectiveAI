@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
 from dataclasses import field
+
+from NMD.config import VAL_CHRS
 
 
 @dataclass
@@ -16,6 +18,7 @@ class TrainerConfig:
     batch_size: int = 1
     normalize: bool = True
     pretrained_model_path: Optional[Path] = None
+    validation_chromosomes: List[str] = field(default_factory=lambda: VAL_CHRS.copy())
     random_init: bool = False
     freeze_encoder: bool = False  # If True, freeze Orthrus encoder and only train regression head
     Orthrus_MLM: bool = False

@@ -1,4 +1,6 @@
 import pickle
+from typing import Optional, Sequence
+
 import numpy as np
 import pandas as pd
 
@@ -19,6 +21,7 @@ def setup_data(
     batch_size: int,
     data_type: str = "PTC",
     normalize: bool = False,
+    validation_chromosomes: Optional[Sequence[str]] = None,
 ):
     """
     Setup datasets and dataloaders for training and evaluation.
@@ -28,6 +31,7 @@ def setup_data(
         batch_size (int): Batch size for DataLoader.
         data_type (str): 'PTC' or 'DMS'.
         normalize (bool): Whether to use normalized labels.
+        validation_chromosomes: Chromosomes assigned to the validation set.
 
     Returns:
         Tuple of DataLoaders and DataFrames, depending on data_type and holdout_test.
@@ -35,7 +39,7 @@ def setup_data(
     if data_type == "PTC":
         sequences, metadata = load_data(data_path)
         train_df, val_df, train_sequences, val_sequences = split_data(
-            metadata, sequences
+            metadata, sequences, validation_chromosomes=validation_chromosomes
         )
 
         col = "NMDeff_Norm" if normalize else "NMDeff" 
@@ -81,18 +85,24 @@ def load_data(data_path):
     return sequences, metadata
 
 
-def split_data(df, sequences):
+def split_data(
+    df,
+    sequences,
+    validation_chromosomes: Optional[Sequence[str]] = None,
+):
     """Split data into train, validation and optionally test sets based on chromosomes."""
 
     chr_col = "chr" if "chr" in df.columns else "chromosome"
+    if validation_chromosomes is None:
+        validation_chromosomes = VAL_CHRS
 
     # Filter training data to exclude validation and test chromosomes
-    train_df = df[~df[chr_col].isin(VAL_CHRS)]
+    train_df = df[~df[chr_col].isin(validation_chromosomes)]
     train_sequences = [sequences[i] for i in train_df.index]
     logger.info(f"Train: {len(train_df)} samples")
 
     # Filter validation data based on specified chromosomes
-    val_df = df[df[chr_col].isin(VAL_CHRS)]
+    val_df = df[df[chr_col].isin(validation_chromosomes)]
     val_sequences = [sequences[i] for i in val_df.index]
     logger.info(f"Val: {len(val_df)} samples")
 

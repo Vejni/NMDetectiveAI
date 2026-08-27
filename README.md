@@ -169,6 +169,12 @@ Processed outputs are written to `data/processed/`.
 # Train on TCGA/PTC data
 python main.py train train-ptc
 
+# Train the additional chromosome-holdout models used for Fig. 1c
+python main.py train train-ptc --validation-split chr19 --output-model-path models/NMDetectiveAI_chr19.pt
+python main.py train train-ptc --validation-split chr12_chr21 --output-model-path models/NMDetectiveAI_chr12_chr21.pt
+python main.py train train-ptc --validation-split chr6_chr17 --output-model-path models/NMDetectiveAI_chr6_chr17.pt
+python main.py train train-ptc --validation-split chr3_chr18 --output-model-path models/NMDetectiveAI_chr3_chr18.pt
+
 # Fine-tune on DMS SP (starting from pretrained model)
 python main.py train train-dms-sp --pretrained-model-path models/NMDetectiveAI_fin.pt
 

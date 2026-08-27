@@ -25,7 +25,14 @@ MANUSCRIPT_TABLES_DIR = PROJ_ROOT / "manuscript" / "supplementary" / "tables"
 
 # Global random seed
 SEED = 42
-VAL_CHRS = ["chr1", "chr17"]
+VALIDATION_CHROMOSOME_SPLITS = {
+    "chr1_chr17": ("chr1", "chr17"),
+    "chr19": ("chr19",),
+    "chr12_chr21": ("chr12", "chr21"),
+    "chr6_chr17": ("chr6", "chr17"),
+    "chr3_chr18": ("chr3", "chr18"),
+}
+VAL_CHRS = list(VALIDATION_CHROMOSOME_SPLITS["chr1_chr17"])
 WANDB_PROJECT = "NMD"
 GENCODE_VERSION = "gencode.v26"
 MAX_TRANSCRIPT_LENGTH = 20000

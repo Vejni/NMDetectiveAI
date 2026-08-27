@@ -1,4 +1,4 @@
-"""Create the five-panel supplementary NMDetective-Shape summary figure."""
+"""Create the supplementary NMDetective-Shape summary figure."""
 
 import json
 import pickle
@@ -64,6 +64,12 @@ EVALUATION_COLORS = {
 NMD_EFFICIENCY_CMAP = LinearSegmentedColormap.from_list(
     "nmd_efficiency", EVADING_2_TRIGGERING_COLOUR_GRAD
 )
+COMPONENTS = {
+    "EJC / penultimate-exon": "nmd_shape_ejc",
+    "Start-proximal": "nmd_shape_start_proximal",
+    "Long exon": "nmd_shape_long_exon",
+    "Context": "nmd_shape_context",
+}
 
 
 def calculate_metrics(observed: pd.Series, predicted: pd.Series) -> Dict[str, float]:
@@ -187,6 +193,11 @@ def summary_bar_metrics(
         for model_name, table, prediction_column in (
             ("NMDetective-B", model_table, "nmdetective_b_prediction"),
             ("NMDetective-AI", ai_table, "nmdetective_ai_prediction"),
+            (
+                "NMDetective-Shape without half-life",
+                model_table,
+                "nmd_shape_without_half_life_prediction",
+            ),
             ("NMDetective-Shape", model_table, "nmd_shape_prediction"),
         ):
             metrics.append({
@@ -195,6 +206,57 @@ def summary_bar_metrics(
                 **calculate_metrics(table[TARGET_COLUMN], table[prediction_column]),
             })
     return pd.DataFrame(metrics)
+
+
+def component_contribution_summary(predictions: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Summarize the signed per-variant contribution of each model component."""
+    rows = []
+    for dataset, split_name in (
+        ("TCGA validation", "validation"),
+        ("GTEx", "test_GTex"),
+    ):
+        table = predictions[split_name]
+        for component, column in COMPONENTS.items():
+            values = table[column].to_numpy(dtype=float)
+            quantiles = np.quantile(values, [0.05, 0.25, 0.5, 0.75, 0.95])
+            rows.append({
+                "dataset": dataset,
+                "component": component,
+                "n": len(values),
+                "q05": quantiles[0],
+                "q25": quantiles[1],
+                "median": quantiles[2],
+                "q75": quantiles[3],
+                "q95": quantiles[4],
+                "mean_absolute_contribution": np.abs(values).mean(),
+                "fraction_nonzero": np.mean(np.abs(values) > 1e-8),
+            })
+    return pd.DataFrame(rows)
+
+
+def component_ablation_metrics(predictions: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Measure held-out performance loss after setting one fitted component to zero."""
+    rows = []
+    for dataset, split_name in (
+        ("TCGA validation", "validation"),
+        ("GTEx", "test_GTex"),
+    ):
+        table = predictions[split_name]
+        full = calculate_metrics(table[TARGET_COLUMN], table["nmd_shape_prediction"])
+        for component, column in COMPONENTS.items():
+            ablated_prediction = table["nmd_shape_prediction"] - table[column]
+            ablated = calculate_metrics(table[TARGET_COLUMN], ablated_prediction)
+            rows.append({
+                "dataset": dataset,
+                "component": component,
+                "full_spearman_rho": full["spearman_rho"],
+                "ablated_spearman_rho": ablated["spearman_rho"],
+                "spearman_loss": full["spearman_rho"] - ablated["spearman_rho"],
+                "full_r_squared": full["r_squared"],
+                "ablated_r_squared": ablated["r_squared"],
+                "r_squared_loss": full["r_squared"] - ablated["r_squared"],
+            })
+    return pd.DataFrame(rows)
 
 
 def bin_means(table: pd.DataFrame, x_column: str, y_column: str, edges: np.ndarray) -> pd.DataFrame:
@@ -283,53 +345,138 @@ def plot_transition(
     axis.legend(frameon=False, fontsize=7, loc="lower right")
 
 
+def plot_component_profiles(axis: plt.Axes, parameters: Dict) -> None:
+    """Show how the structural basis functions vary over their domains."""
+    axis.set_title("f  Structural component profiles", loc="left", fontweight="bold")
+    axis.set_axis_off()
+    profiles = (
+        (
+            "Start-proximal escape",
+            np.linspace(0, 300, 301),
+            lambda values: sigmoid(
+                (parameters["start_proximal"]["midpoint_nt"] - values)
+                / parameters["start_proximal"]["width_nt"]
+            ),
+            "Distance from start (nt)",
+            [0, 100, 200, 300],
+            COLOURS[5],
+        ),
+        (
+            "EJC distance transition",
+            np.linspace(25, 85, 301),
+            lambda values: sigmoid(
+                (values - parameters["ejc"]["midpoint_nt"])
+                / parameters["ejc"]["width_nt"]
+            ),
+            "Distance upstream of junction (nt)",
+            [25, 55, 85],
+            COLOURS[0],
+        ),
+        (
+            "Downstream-junction weight",
+            np.linspace(0, 5, 301),
+            lambda values: 1 - np.exp(
+                -parameters["ejc"]["junction_saturation"] * values
+            ),
+            "Number of downstream junctions",
+            [0, 1, 2, 3, 4, 5],
+            COLOURS[7],
+        ),
+    )
+    for index, (label, x_values, function, x_label, ticks, color) in enumerate(profiles):
+        profile_axis = axis.inset_axes([0.12, 0.69 - index * 0.31, 0.84, 0.22])
+        profile_axis.plot(x_values, function(x_values), color=color, linewidth=2)
+        profile_axis.set_xlim(x_values.min(), x_values.max())
+        profile_axis.set_ylim(-0.03, 1.03)
+        profile_axis.set_xticks(ticks)
+        profile_axis.set_yticks([0, 0.5, 1])
+        profile_axis.tick_params(labelsize=7)
+        profile_axis.set_title(label, loc="left", fontsize=8)
+        profile_axis.set_xlabel(x_label, fontsize=7, labelpad=1)
+        if index == 1:
+            profile_axis.set_ylabel("Fraction of fitted amplitude", fontsize=8)
+
+
 def plot_summary(
     predictions: Dict[str, pd.DataFrame],
     held_out: pd.DataFrame,
     parameters: Dict,
     bar_metrics: pd.DataFrame,
+    contribution_summary: pd.DataFrame,
+    ablation_metrics: pd.DataFrame,
+    hinge_metrics: pd.DataFrame,
+    nested_metrics: pd.DataFrame,
+    component_refit_metrics: pd.DataFrame,
 ) -> plt.Figure:
-    """Render the five-panel NMDetective-Shape summary figure."""
+    """Render the NMDetective-Shape performance and interpretation panels."""
     sns.set_theme(style="whitegrid", context="paper", font_scale=1.05)
-    figure = plt.figure(figsize=(15, 13), constrained_layout=True)
-    grid = figure.add_gridspec(3, 2, height_ratios=(1.0, 1.0, 1.15))
+    figure = plt.figure(figsize=(18, 13), constrained_layout=True)
+    grid = figure.add_gridspec(3, 3, height_ratios=(1.0, 1.05, 0.85))
     bar_axis = figure.add_subplot(grid[0, 0])
     scatter_axis = figure.add_subplot(grid[0, 1])
-    start_axis = figure.add_subplot(grid[1, 0])
-    ejc_axis = figure.add_subplot(grid[1, 1])
-    long_exon_axis = figure.add_subplot(grid[2, :])
+    start_axis = figure.add_subplot(grid[0, 2])
+    ejc_axis = figure.add_subplot(grid[1, 0])
+    long_exon_axis = figure.add_subplot(grid[1, 1])
+    decay_axis = figure.add_subplot(grid[1, 2])
+    component_axis = figure.add_subplot(grid[2, 0])
+    term_axis = figure.add_subplot(grid[2, 1])
+    hinge_axis = figure.add_subplot(grid[2, 2])
 
-    model_order = ["NMDetective-B", "NMDetective-AI", "NMDetective-Shape"]
+    model_order = [
+        "NMDetective-B",
+        "NMDetective-AI",
+        "NMDetective-Shape without half-life",
+        "NMDetective-Shape",
+    ]
     model_colors = {
         "NMDetective-B": NMDETECTIVE_B_COLOR,
         "NMDetective-AI": NMDETECTIVE_AI_COLOR,
+        "NMDetective-Shape without half-life": COLOURS[4],
         "NMDetective-Shape": COLOURS[0],
     }
     datasets = bar_metrics["dataset"].drop_duplicates().tolist()
     positions = np.arange(len(datasets))
-    width = 0.22
+    width = 0.18
     for model_index, model_name in enumerate(model_order):
         metrics = (
             bar_metrics.loc[bar_metrics["model"].eq(model_name)]
             .set_index("dataset")
             .loc[datasets]
         )
-        x_positions = positions + (model_index - 1) * width
+        x_positions = positions + (model_index - 1.5) * width
         bar_axis.bar(
             x_positions,
-            metrics["spearman_rho"],
+            metrics["r_squared"],
             width,
+            color=model_colors[model_name],
+            alpha=0.6,
+        )
+        bar_axis.bar(
+            x_positions,
+            metrics["spearman_rho"] - metrics["r_squared"],
+            width,
+            bottom=metrics["r_squared"],
             color=model_colors[model_name],
             label=model_name,
         )
-        for x_position, rho in zip(x_positions, metrics["spearman_rho"]):
+        for x_position, rho, r_squared in zip(
+            x_positions, metrics["spearman_rho"], metrics["r_squared"]
+        ):
             bar_axis.text(x_position, rho + 0.02, f"{rho:.2f}", ha="center", va="bottom", fontsize=7)
+            bar_axis.text(
+                x_position,
+                r_squared / 2,
+                f"{r_squared:.2f}",
+                ha="center",
+                va="center",
+                fontsize=6.5,
+            )
     bar_axis.set_xticks(positions)
     bar_axis.set_xticklabels(datasets, fontsize=8)
     bar_axis.set_ylim(0, 0.82)
-    bar_axis.set_ylabel("Spearman rho")
+    bar_axis.set_ylabel("Spearman rho; R²")
     bar_axis.set_title("a  Held-out performance", loc="left", fontweight="bold")
-    bar_axis.legend(frameon=False, fontsize=7, ncol=2, loc="upper right")
+    bar_axis.legend(frameon=False, fontsize=6.5, ncol=2, loc="upper right")
 
     for source, source_table in held_out.groupby("source", sort=False):
         rho = spearmanr(
@@ -444,7 +591,7 @@ def plot_summary(
         "partial_response",
         ejc_x,
         ejc_curve,
-        "d  Penultimate-exon transition",
+        "d  EJC / penultimate-exon transition",
         "PTC position relative to junction (nt)",
         "Component-adjusted normalized NMD efficiency",
         x_limits=(-100, -25),
@@ -453,7 +600,7 @@ def plot_summary(
     ejc_axis.text(
         0.03,
         0.05,
-        f"Fixed midpoint: -{ejc['midpoint_nt']:.0f} nt\nObserved values adjusted for other components",
+        f"Fitted midpoint: -{ejc['midpoint_nt']:.1f} nt\nObserved values adjusted for other components",
         transform=ejc_axis.transAxes,
         fontsize=7,
         bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.88},
@@ -532,6 +679,107 @@ def plot_summary(
     colorbar = figure.colorbar(surface, ax=long_exon_axis, pad=0.01)
     colorbar.set_label("Predicted change in normalized NMD efficiency")
 
+    plot_component_profiles(decay_axis, parameters)
+
+    dataset_styles = {
+        "TCGA validation": (COLOURS[5], -0.12),
+        "GTEx": (COLOURS[7], 0.12),
+    }
+    component_order = ["EJC / penultimate-exon", "Start-proximal", "Long exon", "Context"]
+    component_labels = ["EJC /\npenultimate-exon", "Start-proximal", "Long exon", "Context"]
+    component_positions = np.arange(len(component_order))
+    bar_height = 0.32
+    for dataset, split_name in (("TCGA validation", "validation"), ("GTEx", "test_GTex")):
+        color, offset = dataset_styles[dataset]
+        summary = component_refit_metrics.loc[
+            component_refit_metrics["split"].eq(split_name)
+        ].set_index("component").loc[component_order]
+        component_axis.barh(
+            component_positions + offset,
+            summary["r_squared_gain"],
+            height=bar_height,
+            color=color,
+            label=dataset,
+        )
+    component_axis.axvline(0, color=COLOURS[6], linewidth=0.8)
+    component_axis.set_yticks(component_positions)
+    component_axis.set_yticklabels(component_labels, fontsize=8)
+    component_axis.invert_yaxis()
+    component_axis.set_xlabel("Held-out R² gain")
+    component_axis.set_title(
+        "g  Whole-component gain after refitting", loc="left", fontweight="bold"
+    )
+    component_axis.legend(frameon=False, fontsize=7, loc="lower right")
+
+    term_order = [
+        "mRNA half-life",
+        "Distance to canonical stop",
+        "Downstream-junction count weighting",
+        "Stop-codon identity",
+    ]
+    term_labels = [
+        "mRNA half-life",
+        "Stop distance",
+        "Junction-count\nweighting",
+        "Stop identity",
+    ]
+    term_positions = np.arange(len(term_order))
+    for dataset, split_name in (("TCGA validation", "validation"), ("GTEx", "test_GTex")):
+        color, offset = dataset_styles[dataset]
+        summary = nested_metrics.loc[
+            nested_metrics["split"].eq(split_name)
+            & nested_metrics["term"].isin(term_order)
+        ].set_index("term").loc[term_order]
+        term_axis.barh(
+            term_positions + offset,
+            summary["r_squared_gain_from_term"],
+            height=0.22,
+            color=color,
+            label=dataset,
+        )
+    term_axis.axvline(0, color=COLOURS[6], linewidth=0.8, linestyle=":")
+    term_axis.set_yticks(term_positions)
+    term_axis.set_yticklabels(term_labels, fontsize=8)
+    term_axis.invert_yaxis()
+    term_axis.set_xlabel("Held-out R² gain")
+    term_axis.set_title(
+        "h  Within-component term gain after refitting", loc="left", fontweight="bold"
+    )
+    term_axis.legend(frameon=False, fontsize=7, loc="lower right")
+
+    hinge_order = ["No hinge", "500 nt (selected)", "2,000 nt"]
+    hinge_positions = np.arange(len(hinge_order))
+    metric_styles = {
+        "delta_spearman_vs_no_hinge": ("Spearman rho", "o", "-"),
+        "delta_r_squared_vs_no_hinge": ("R²", "s", "--"),
+    }
+    for dataset, split_name in (("TCGA validation", "validation"), ("GTEx", "test_GTex")):
+        color = dataset_styles[dataset][0]
+        table = (
+            hinge_metrics.loc[hinge_metrics["split"].eq(split_name)]
+            .set_index("hinge")
+            .loc[hinge_order]
+        )
+        for metric, (metric_label, marker, linestyle) in metric_styles.items():
+            hinge_axis.plot(
+                hinge_positions,
+                table[metric],
+                color=color,
+                marker=marker,
+                linestyle=linestyle,
+                linewidth=1.5,
+                markersize=5,
+                label=f"{dataset}, {metric_label}",
+            )
+    hinge_axis.set_xticks(hinge_positions)
+    hinge_axis.set_xticklabels(["No hinge", "500 nt (selected)", "2,000 nt"])
+    hinge_axis.axhline(0, color=COLOURS[6], linewidth=0.8)
+    hinge_axis.set_ylabel("Performance change relative to no hinge")
+    hinge_axis.set_title(
+        "i  Long-exon terminal-term hinge", loc="left", fontweight="bold"
+    )
+    hinge_axis.legend(frameon=False, fontsize=7, ncol=2, loc="lower left")
+
     return figure
 
 
@@ -557,8 +805,10 @@ def _prediction_source_data(predictions: Dict[str, pd.DataFrame]) -> pd.DataFram
         TARGET_COLUMN,
         "nmd_shape_prediction",
         "nmd_shape_ejc",
+        "nmd_shape_regional",
         "nmd_shape_start_proximal",
         "nmd_shape_long_exon",
+        "nmd_shape_context",
         "gencode_v26_distance_from_translation_start_nt",
         "gencode_v26_distance_to_final_exon_exon_junction_nt",
         "gencode_v26_downstream_coding_junction_count",
@@ -580,8 +830,13 @@ def _write_source_data(
     held_out: pd.DataFrame,
     bar_metrics: pd.DataFrame,
     parameters: Dict,
+    contribution_summary: pd.DataFrame,
+    ablation_metrics: pd.DataFrame,
+    hinge_metrics: pd.DataFrame,
+    nested_metrics: pd.DataFrame,
+    component_refit_metrics: pd.DataFrame,
 ) -> None:
-    """Write the data underlying all five panels to one workbook."""
+    """Write the data underlying all panels to one workbook."""
     agreement_columns = [
         *VARIANT_KEY,
         "source",
@@ -600,6 +855,17 @@ def _write_source_data(
         _parameter_table(parameters).to_excel(
             writer, sheet_name="fitted_parameters", index=False
         )
+        contribution_summary.to_excel(
+            writer, sheet_name="component_contributions", index=False
+        )
+        ablation_metrics.to_excel(
+            writer, sheet_name="component_ablation", index=False
+        )
+        hinge_metrics.to_excel(writer, sheet_name="hinge_performance", index=False)
+        nested_metrics.to_excel(writer, sheet_name="term_refit_gain", index=False)
+        component_refit_metrics.to_excel(
+            writer, sheet_name="component_refit_gain", index=False
+        )
 
 
 def main(
@@ -617,6 +883,13 @@ def main(
     predictions = load_predictions()
     with open(ANALYSIS_DIR / "fitted_parameters.json") as handle:
         parameters = json.load(handle)
+    contribution_summary = component_contribution_summary(predictions)
+    ablation_metrics = component_ablation_metrics(predictions)
+    hinge_metrics = pd.read_csv(ANALYSIS_DIR / "long_exon_hinge_trials.csv")
+    nested_metrics = pd.read_csv(ANALYSIS_DIR / "nested_component_trials.csv")
+    component_refit_metrics = pd.read_csv(
+        ANALYSIS_DIR / "component_refit_trials.csv"
+    )
     if paths.source_data.exists() and not regenerate:
         bar_metrics = pd.read_excel(paths.source_data, sheet_name="performance")
         held_out = pd.read_excel(paths.source_data, sheet_name="prediction_agreement")
@@ -630,8 +903,23 @@ def main(
             held_out,
             bar_metrics,
             parameters,
+            contribution_summary,
+            ablation_metrics,
+            hinge_metrics,
+            nested_metrics,
+            component_refit_metrics,
         )
-    figure = plot_summary(predictions, held_out, parameters, bar_metrics)
+    figure = plot_summary(
+        predictions,
+        held_out,
+        parameters,
+        bar_metrics,
+        contribution_summary,
+        ablation_metrics,
+        hinge_metrics,
+        nested_metrics,
+        component_refit_metrics,
+    )
     figure.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
     figure.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(figure)
