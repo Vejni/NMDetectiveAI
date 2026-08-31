@@ -306,71 +306,98 @@ def plot_from_table(results_df):
 
     for model_index, model_name in enumerate(MODEL_ORDER):
         model_offset = (model_index - 1.5) * width
-        means = (
-            results_df[results_df["Model"] == model_name]
-            .groupby("Dataset", sort=False)[["R²", "Spearman ρ"]]
-            .mean()
+        split_values = (
+            results_df[
+                (results_df["Model"] == model_name)
+                & (results_df["Validation split"] == "chr1_chr17")
+            ]
+            .set_index("Dataset")[["R²", "Spearman ρ"]]
             .reindex(datasets)
         )
-        r2_means = means["R²"].to_numpy()
-        spearman_means = means["Spearman ρ"].to_numpy()
+        r2_values = split_values["R²"].to_numpy()
+        spearman_values = split_values["Spearman ρ"].to_numpy()
+        displayed_r2_values = np.maximum(r2_values, 0)
         color = MODEL_COLORS[model_name]
-        ax.bar(x + model_offset, r2_means, width, color=color, alpha=0.6)
         ax.bar(
             x + model_offset,
-            spearman_means - r2_means,
+            displayed_r2_values,
             width,
-            bottom=r2_means,
+            color=color,
+            alpha=0.6,
+        )
+        ax.bar(
+            x + model_offset,
+            spearman_values - displayed_r2_values,
+            width,
+            bottom=displayed_r2_values,
             color=color,
         )
 
-        for dataset_index, (r2_mean, spearman_mean) in enumerate(
-            zip(r2_means, spearman_means)
+        for dataset_index, (r2_value, spearman_value, displayed_r2_value) in enumerate(
+            zip(r2_values, spearman_values, displayed_r2_values)
         ):
             bar_x = dataset_index + model_offset
             ax.text(
                 bar_x,
-                spearman_mean + 0.02,
-                f"{spearman_mean:.2f}",
+                spearman_value + 0.02,
+                f"{spearman_value:.2f}",
                 ha="center",
                 va="bottom",
                 fontsize=10,
                 fontweight="bold",
             )
-            if r2_mean > 0.08:
-                ax.text(
-                    bar_x,
-                    r2_mean / 2,
-                    f"{r2_mean:.2f}",
-                    ha="center",
-                    va="center",
-                    fontsize=10,
-                    fontweight="bold",
-                )
+            ax.text(
+                bar_x,
+                displayed_r2_value + 0.005,
+                "~0" if r2_value < 0 else f"{r2_value:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+                fontweight="bold",
+                color="white" if model_name == "NMDetective-AI" else "black",
+            )
 
         for dataset_index, dataset_name in enumerate(datasets):
             observations = results_df[
                 (results_df["Dataset"] == dataset_name)
                 & (results_df["Model"] == model_name)
             ].set_index("Validation split").reindex(VALIDATION_CHROMOSOME_SPLITS)
-            point_x = dataset_index + model_offset + split_offsets
+            if dataset_name == "GTEx" and model_name in {
+                "NMDetective-A",
+                "NMDetective-B (original)",
+            }:
+                point_x = np.array([dataset_index + model_offset])
+                spearman_values = observations["Spearman ρ"].iloc[[0]]
+                r2_values = observations["R²"].iloc[[0]]
+            else:
+                point_x = dataset_index + model_offset + split_offsets
+                spearman_values = observations["Spearman ρ"]
+                r2_values = observations["R²"]
+            point_colors = [
+                "#e41a1c"
+                if split_name == "chr1_chr17"
+                else "black"
+                for split_name in observations.index
+            ]
+            if len(point_x) == 1:
+                point_colors = [point_colors[0]]
             ax.scatter(
                 point_x,
-                observations["Spearman ρ"],
+                spearman_values,
                 marker="o",
                 s=28,
                 facecolor="white",
-                edgecolor="black",
+                edgecolor=point_colors,
                 linewidth=0.8,
                 zorder=3,
             )
             ax.scatter(
                 point_x,
-                observations["R²"],
+                r2_values,
                 marker="^",
                 s=30,
                 facecolor="white",
-                edgecolor="black",
+                edgecolor=point_colors,
                 linewidth=0.8,
                 zorder=3,
             )

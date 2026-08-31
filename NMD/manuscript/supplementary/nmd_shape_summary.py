@@ -194,6 +194,11 @@ def summary_bar_metrics(
             ("NMDetective-B", model_table, "nmdetective_b_prediction"),
             ("NMDetective-AI", ai_table, "nmdetective_ai_prediction"),
             (
+                "NMDetective-Shape Tree",
+                model_table,
+                "nmd_shape_tree_prediction",
+            ),
+            (
                 "NMDetective-Shape without half-life",
                 model_table,
                 "nmd_shape_without_half_life_prediction",
@@ -397,6 +402,73 @@ def plot_component_profiles(axis: plt.Axes, parameters: Dict) -> None:
             profile_axis.set_ylabel("Fraction of fitted amplitude", fontsize=8)
 
 
+def plot_tree_hierarchy(axis: plt.Axes, parameters: Dict) -> None:
+    """Show ordered routing and fitted response type for each shape-tree leaf."""
+    axis.set_title("i  NMDetective-Shape Tree", loc="left", fontweight="bold")
+    axis.set_xlim(0, 1)
+    axis.set_ylim(0, 1)
+    axis.set_axis_off()
+    thresholds = parameters["routing_thresholds"]
+    counts = parameters["training_leaf_counts"]
+    means = parameters["leaf_means"]
+    start = parameters["start_sigmoid"]
+    ejc = parameters["ejc_sigmoid"]
+    rows = (
+        (
+            "1  Last coding exon?",
+            f"Leaf mean = {means['last_exon_mean']:.2f}",
+            "last_exon_mean",
+        ),
+        (
+            f"2  Start distance <= {thresholds['start_threshold_nt']:.0f} nt?",
+            f"Fitted sigmoid: m={start['midpoint_nt']:.1f}, s={start['width_nt']:.1f} nt",
+            "start_sigmoid",
+        ),
+        (
+            f"3  Exon length > {thresholds['long_exon_threshold_nt']:.0f} nt?",
+            "Fitted length-position surface",
+            "long_exon_surface",
+        ),
+        (
+            f"4  Final-EJC distance <= {thresholds['ejc_threshold_nt']:.0f} nt?",
+            f"Fitted logistic: m={ejc['midpoint_nt']:.1f}, s={ejc['width_nt']:.1f} nt",
+            "ejc_sigmoid",
+        ),
+        (
+            "5  Otherwise",
+            f"Leaf mean = {means['baseline_mean']:.2f}",
+            "baseline_mean",
+        ),
+    )
+    axis.text(
+        0.02,
+        0.94,
+        "Ordered routing; the first matching rule determines the prediction",
+        fontsize=8,
+        va="top",
+    )
+    for index, (rule, response, leaf_name) in enumerate(rows):
+        y_position = 0.80 - index * 0.17
+        axis.text(0.02, y_position, rule, fontsize=8, va="center")
+        axis.annotate(
+            "",
+            xy=(0.57, y_position),
+            xytext=(0.45, y_position),
+            arrowprops={"arrowstyle": "->", "color": COLOURS[6], "linewidth": 1},
+        )
+        axis.text(0.59, y_position + 0.025, response, fontsize=7.5, va="center")
+        axis.text(
+            0.59,
+            y_position - 0.035,
+            f"Training n={counts[leaf_name]:,}",
+            fontsize=7,
+            color=COLOURS[6],
+            va="center",
+        )
+        if index < len(rows) - 1:
+            axis.text(0.39, y_position - 0.085, "otherwise", fontsize=6.5, ha="right")
+
+
 def plot_summary(
     predictions: Dict[str, pd.DataFrame],
     held_out: pd.DataFrame,
@@ -407,6 +479,7 @@ def plot_summary(
     hinge_metrics: pd.DataFrame,
     nested_metrics: pd.DataFrame,
     component_refit_metrics: pd.DataFrame,
+    tree_parameters: Dict,
 ) -> plt.Figure:
     """Render the NMDetective-Shape performance and interpretation panels."""
     sns.set_theme(style="whitegrid", context="paper", font_scale=1.05)
@@ -420,30 +493,32 @@ def plot_summary(
     decay_axis = figure.add_subplot(grid[1, 2])
     component_axis = figure.add_subplot(grid[2, 0])
     term_axis = figure.add_subplot(grid[2, 1])
-    hinge_axis = figure.add_subplot(grid[2, 2])
+    tree_axis = figure.add_subplot(grid[2, 2])
 
     model_order = [
         "NMDetective-B",
         "NMDetective-AI",
+        "NMDetective-Shape Tree",
         "NMDetective-Shape without half-life",
         "NMDetective-Shape",
     ]
     model_colors = {
         "NMDetective-B": NMDETECTIVE_B_COLOR,
         "NMDetective-AI": NMDETECTIVE_AI_COLOR,
+        "NMDetective-Shape Tree": COLOURS[7],
         "NMDetective-Shape without half-life": COLOURS[4],
         "NMDetective-Shape": COLOURS[0],
     }
     datasets = bar_metrics["dataset"].drop_duplicates().tolist()
     positions = np.arange(len(datasets))
-    width = 0.18
+    width = 0.15
     for model_index, model_name in enumerate(model_order):
         metrics = (
             bar_metrics.loc[bar_metrics["model"].eq(model_name)]
             .set_index("dataset")
             .loc[datasets]
         )
-        x_positions = positions + (model_index - 1.5) * width
+        x_positions = positions + (model_index - 2) * width
         bar_axis.bar(
             x_positions,
             metrics["r_squared"],
@@ -747,38 +822,7 @@ def plot_summary(
     )
     term_axis.legend(frameon=False, fontsize=7, loc="lower right")
 
-    hinge_order = ["No hinge", "500 nt (selected)", "2,000 nt"]
-    hinge_positions = np.arange(len(hinge_order))
-    metric_styles = {
-        "delta_spearman_vs_no_hinge": ("Spearman rho", "o", "-"),
-        "delta_r_squared_vs_no_hinge": ("R²", "s", "--"),
-    }
-    for dataset, split_name in (("TCGA validation", "validation"), ("GTEx", "test_GTex")):
-        color = dataset_styles[dataset][0]
-        table = (
-            hinge_metrics.loc[hinge_metrics["split"].eq(split_name)]
-            .set_index("hinge")
-            .loc[hinge_order]
-        )
-        for metric, (metric_label, marker, linestyle) in metric_styles.items():
-            hinge_axis.plot(
-                hinge_positions,
-                table[metric],
-                color=color,
-                marker=marker,
-                linestyle=linestyle,
-                linewidth=1.5,
-                markersize=5,
-                label=f"{dataset}, {metric_label}",
-            )
-    hinge_axis.set_xticks(hinge_positions)
-    hinge_axis.set_xticklabels(["No hinge", "500 nt (selected)", "2,000 nt"])
-    hinge_axis.axhline(0, color=COLOURS[6], linewidth=0.8)
-    hinge_axis.set_ylabel("Performance change relative to no hinge")
-    hinge_axis.set_title(
-        "i  Long-exon terminal-term hinge", loc="left", fontweight="bold"
-    )
-    hinge_axis.legend(frameon=False, fontsize=7, ncol=2, loc="lower left")
+    plot_tree_hierarchy(tree_axis, tree_parameters)
 
     return figure
 
@@ -804,6 +848,8 @@ def _prediction_source_data(predictions: Dict[str, pd.DataFrame]) -> pd.DataFram
         "source",
         TARGET_COLUMN,
         "nmd_shape_prediction",
+        "nmd_shape_tree_prediction",
+        "nmd_shape_tree_leaf",
         "nmd_shape_ejc",
         "nmd_shape_regional",
         "nmd_shape_start_proximal",
@@ -835,6 +881,8 @@ def _write_source_data(
     hinge_metrics: pd.DataFrame,
     nested_metrics: pd.DataFrame,
     component_refit_metrics: pd.DataFrame,
+    tree_parameters: Dict,
+    tree_threshold_metrics: pd.DataFrame,
 ) -> None:
     """Write the data underlying all panels to one workbook."""
     agreement_columns = [
@@ -855,6 +903,9 @@ def _write_source_data(
         _parameter_table(parameters).to_excel(
             writer, sheet_name="fitted_parameters", index=False
         )
+        _parameter_table(tree_parameters).to_excel(
+            writer, sheet_name="tree_parameters", index=False
+        )
         contribution_summary.to_excel(
             writer, sheet_name="component_contributions", index=False
         )
@@ -862,6 +913,9 @@ def _write_source_data(
             writer, sheet_name="component_ablation", index=False
         )
         hinge_metrics.to_excel(writer, sheet_name="hinge_performance", index=False)
+        tree_threshold_metrics.to_excel(
+            writer, sheet_name="tree_thresholds", index=False
+        )
         nested_metrics.to_excel(writer, sheet_name="term_refit_gain", index=False)
         component_refit_metrics.to_excel(
             writer, sheet_name="component_refit_gain", index=False
@@ -883,6 +937,8 @@ def main(
     predictions = load_predictions()
     with open(ANALYSIS_DIR / "fitted_parameters.json") as handle:
         parameters = json.load(handle)
+    with open(ANALYSIS_DIR / "tree_fitted_parameters.json") as handle:
+        tree_parameters = json.load(handle)
     contribution_summary = component_contribution_summary(predictions)
     ablation_metrics = component_ablation_metrics(predictions)
     hinge_metrics = pd.read_csv(ANALYSIS_DIR / "long_exon_hinge_trials.csv")
@@ -890,10 +946,15 @@ def main(
     component_refit_metrics = pd.read_csv(
         ANALYSIS_DIR / "component_refit_trials.csv"
     )
-    if paths.source_data.exists() and not regenerate:
+    tree_threshold_metrics = pd.read_csv(
+        ANALYSIS_DIR / "tree_threshold_trials.csv"
+    )
+    use_cached_source_data = paths.source_data.exists() and not regenerate
+    if use_cached_source_data:
         bar_metrics = pd.read_excel(paths.source_data, sheet_name="performance")
         held_out = pd.read_excel(paths.source_data, sheet_name="prediction_agreement")
-    else:
+        use_cached_source_data = "NMDetective-Shape Tree" in set(bar_metrics["model"])
+    if not use_cached_source_data:
         ai_predictions = score_ai_with_provenance_check(predictions)
         held_out = attach_ai_predictions(predictions, ai_predictions)
         bar_metrics = summary_bar_metrics(predictions, held_out)
@@ -908,6 +969,8 @@ def main(
             hinge_metrics,
             nested_metrics,
             component_refit_metrics,
+            tree_parameters,
+            tree_threshold_metrics,
         )
     figure = plot_summary(
         predictions,
@@ -919,6 +982,7 @@ def main(
         hinge_metrics,
         nested_metrics,
         component_refit_metrics,
+        tree_parameters,
     )
     figure.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
     figure.savefig(paths.figure_pdf, bbox_inches="tight")

@@ -19,6 +19,7 @@ from NMD.config import PROCESSED_DATA_DIR, PROJ_ROOT, TABLES_DIR, VAL_CHRS
 from NMD.modeling.models.NMDetectiveA import NMDetectiveA
 from NMD.modeling.models.NMDetectiveB import NMDetectiveB
 from NMD.modeling.models.NMDShape import NMDShapeRegressor
+from NMD.modeling.models.NMDShapeTree import NMDShapeTreeRegressor
 
 
 PTC_DIR = PROCESSED_DATA_DIR / "PTC"
@@ -45,8 +46,14 @@ EXTENSIONS = ("dms_start_parameters", "paper_pe_parameters", "gated_reinitiation
 MIN_EXTENSION_VALIDATION_GAIN = 0.001
 LONG_EXON_HINGES = (
     ("No hinge", None),
-    ("500 nt (selected)", 500),
-    ("2,000 nt", 2000),
+    ("500 nt", 500),
+    ("2,000 nt (selected)", 2000),
+)
+TREE_ROUTING_THRESHOLDS = (
+    (150, 50),
+    (150, 100),
+    (250, 50),
+    (250, 100),
 )
 
 
@@ -328,6 +335,27 @@ def evaluate_component_refits(splits: Dict[str, pd.DataFrame]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def evaluate_tree_thresholds(splits: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Compare prespecified start and EJC routing thresholds for the shape tree."""
+    rows = []
+    for start_threshold_nt, ejc_threshold_nt in TREE_ROUTING_THRESHOLDS:
+        model = NMDShapeTreeRegressor(
+            start_threshold_nt=start_threshold_nt,
+            ejc_threshold_nt=ejc_threshold_nt,
+        ).fit(splits["train"], label_col=TARGET_COLUMN)
+        for split_name, table in splits.items():
+            rows.append({
+                "start_threshold_nt": start_threshold_nt,
+                "ejc_threshold_nt": ejc_threshold_nt,
+                "selected": start_threshold_nt == 250 and ejc_threshold_nt == 100,
+                "split": split_name,
+                **calculate_metrics(
+                    table[TARGET_COLUMN], pd.Series(model.predict(table))
+                ),
+            })
+    return pd.DataFrame(rows)
+
+
 def _global_curve_parameters() -> Dict[str, float]:
     """Calculate robust global curve geometry from the supplementary fit tables."""
     start = pd.read_csv(START_DMS_PARAMETERS_PATH)
@@ -519,10 +547,16 @@ def main() -> None:
     evaluate_component_refits(splits).to_csv(
         OUTPUT_DIR / "component_refit_trials.csv", index=False
     )
+    evaluate_tree_thresholds(splits).to_csv(
+        OUTPUT_DIR / "tree_threshold_trials.csv", index=False
+    )
     refinement_trials, curve_parameters = evaluate_shape_refinements(splits)
     refinement_trials.to_csv(OUTPUT_DIR / "shape_refinement_trials.csv", index=False)
     curve_parameters.to_csv(OUTPUT_DIR / "curve_geometry_parameters.csv", index=False)
 
+    tree_model = NMDShapeTreeRegressor().fit(
+        splits["train"], label_col=TARGET_COLUMN
+    )
     comparison_models = {
         "NMDetective-Shape": model,
         "NMDetective-Shape without half-life": _fit_selected_shape(
@@ -533,6 +567,7 @@ def main() -> None:
                 )
             },
         ),
+        "NMDetective-Shape Tree": tree_model,
         "NMDetective-A": NMDetectiveA(n_estimators=100, random_state=42),
         "NMDetective-B": NMDetectiveB(),
     }
@@ -540,6 +575,7 @@ def main() -> None:
         if name not in (
             "NMDetective-Shape",
             "NMDetective-Shape without half-life",
+            "NMDetective-Shape Tree",
         ):
             comparison_model.fit(splits["train"], label_col=TARGET_COLUMN)
 
@@ -556,6 +592,15 @@ def main() -> None:
             elif name == "NMDetective-Shape without half-life":
                 prediction_column = "nmd_shape_without_half_life_prediction"
                 prediction_table[prediction_column] = comparison_model.predict(table)
+            elif name == "NMDetective-Shape Tree":
+                prediction_column = "nmd_shape_tree_prediction"
+                tree_components = comparison_model.predict_components(table)
+                prediction_table["nmd_shape_tree_leaf"] = tree_components[
+                    "nmd_shape_tree_leaf"
+                ].to_numpy()
+                prediction_table[prediction_column] = tree_components[
+                    prediction_column
+                ].to_numpy()
             else:
                 prediction_column = name.lower().replace("-", "_") + "_prediction"
                 prediction_table[prediction_column] = comparison_model.predict(table)
@@ -599,6 +644,24 @@ def main() -> None:
                 "use_stop_type": model.use_stop_type,
                 "use_junction_count_weighting": model.use_junction_count_weighting,
                 "curve_geometry_fitted_on_training": True,
+            },
+            handle,
+            indent=2,
+        )
+    with open(OUTPUT_DIR / "tree_fitted_parameters.json", "w") as handle:
+        json.dump(
+            {
+                "routing_thresholds": {
+                    "start_threshold_nt": tree_model.start_threshold_nt,
+                    "long_exon_threshold_nt": tree_model.long_exon_threshold_nt,
+                    "ejc_threshold_nt": tree_model.ejc_threshold_nt,
+                },
+                "training_leaf_counts": tree_model.training_leaf_counts_,
+                "leaf_means": tree_model.leaf_means_,
+                "start_sigmoid": tree_model.start_parameters_,
+                "long_exon_surface": tree_model.long_exon_coefficients_,
+                "ejc_sigmoid": tree_model.ejc_parameters_,
+                "ridge_penalty": tree_model.ridge_penalty,
             },
             handle,
             indent=2,

@@ -1,4 +1,101 @@
-Dataset,NMDetective-A evaluation n,NMDetective-A excluded,NMDetective-A R²,NMDetective-A Spearman,NMDetective-A Pearson,NMDetective-B R²,NMDetective-B Spearman,NMDetective-B Pearson,NMDetective-B_original R²,NMDetective-B_original Spearman,NMDetective-B_original Pearson,NMDetective-AI R²,NMDetective-AI Spearman,NMDetective-AI Pearson
-"TCGA somatic + germline
-(validation set)",999,0,0.13893426823710475,0.669769289054047,0.6369318076869637,0.41743139178638144,0.6744134125844098,0.6560417315784461,0.21697654325191462,0.6744134125844098,0.6386667012994465,0.46195505811221615,0.6837795831904047,0.6849282026491064
-GTEx,664,0,0.06337269286381697,0.5391987531829405,0.4891829912447407,0.21298262803910117,0.524386644671323,0.4650913995293643,0.10130753777791335,0.524386644671323,0.47157915021682495,0.2648118147673887,0.5670273514020017,0.5225601981535722
+Dataset,Validation split,Model,R²,Spearman ρ
+"TCGA somatic
+(validation set)",chr1_chr17,NMDetective-A,0.17571466536585545,0.6700235201095079
+"TCGA somatic
+(validation set)",chr1_chr17,NMDetective-B (original),0.23402583888333806,0.6687474630717354
+"TCGA somatic
+(validation set)",chr1_chr17,NMDetective-B (refit),0.40147762050242464,0.6687474630717354
+"TCGA somatic
+(validation set)",chr1_chr17,NMDetective-AI,0.4703518417290734,0.693226540787849
+"TCGA germline
+(validation set)",chr1_chr17,NMDetective-A,-0.05071853224681955,0.6945364380684479
+"TCGA germline
+(validation set)",chr1_chr17,NMDetective-B (original),0.10764582823646474,0.696240364773555
+"TCGA germline
+(validation set)",chr1_chr17,NMDetective-B (refit),0.44635179756359766,0.696240364773555
+"TCGA germline
+(validation set)",chr1_chr17,NMDetective-AI,0.3996062664932306,0.6863158449220397
+GTEx,chr1_chr17,NMDetective-A,0.06337269286381697,0.5391987531829405
+GTEx,chr1_chr17,NMDetective-B (original),0.10130753777791335,0.524386644671323
+GTEx,chr1_chr17,NMDetective-B (refit),0.21298262803910117,0.524386644671323
+GTEx,chr1_chr17,NMDetective-AI,0.2648118147673887,0.5670273514020017
+"TCGA somatic
+(validation set)",chr19,NMDetective-A,0.01751677357424508,0.6488506874911398
+"TCGA somatic
+(validation set)",chr19,NMDetective-B (original),0.06985267884814028,0.6527165806948162
+"TCGA somatic
+(validation set)",chr19,NMDetective-B (refit),0.41028702301972897,0.6527165806948162
+"TCGA somatic
+(validation set)",chr19,NMDetective-AI,0.43589130591237923,0.6676834809707716
+"TCGA germline
+(validation set)",chr19,NMDetective-A,-0.028742544745540943,0.6497849454628567
+"TCGA germline
+(validation set)",chr19,NMDetective-B (original),0.1104733458393461,0.6593179228761412
+"TCGA germline
+(validation set)",chr19,NMDetective-B (refit),0.423652861837169,0.6593179228761412
+"TCGA germline
+(validation set)",chr19,NMDetective-AI,0.3876023315439514,0.642967393401505
+GTEx,chr19,NMDetective-A,0.06337269286381697,0.5391987531829405
+GTEx,chr19,NMDetective-B (original),0.10130753777791335,0.524386644671323
+GTEx,chr19,NMDetective-B (refit),0.21387207113589235,0.524386644671323
+GTEx,chr19,NMDetective-AI,0.25002843915122697,0.557190610501066
+"TCGA somatic
+(validation set)",chr12_chr21,NMDetective-A,0.001128624633203179,0.5244145068233143
+"TCGA somatic
+(validation set)",chr12_chr21,NMDetective-B (original),0.06276522628770598,0.5821292802345046
+"TCGA somatic
+(validation set)",chr12_chr21,NMDetective-B (refit),0.3175075069682156,0.5821292802345046
+"TCGA somatic
+(validation set)",chr12_chr21,NMDetective-AI,0.3086735868219116,0.5610789132368235
+"TCGA germline
+(validation set)",chr12_chr21,NMDetective-A,0.21983805167657122,0.7274762262985676
+"TCGA germline
+(validation set)",chr12_chr21,NMDetective-B (original),0.30457155727458207,0.7103872251194239
+"TCGA germline
+(validation set)",chr12_chr21,NMDetective-B (refit),0.43352970829811954,0.7103872251194239
+"TCGA germline
+(validation set)",chr12_chr21,NMDetective-AI,0.4562136592440147,0.7226833745709954
+GTEx,chr12_chr21,NMDetective-A,0.06337269286381697,0.5391987531829405
+GTEx,chr12_chr21,NMDetective-B (original),0.10130753777791335,0.524386644671323
+GTEx,chr12_chr21,NMDetective-B (refit),0.2131887290628186,0.524386644671323
+GTEx,chr12_chr21,NMDetective-AI,0.25275505774748297,0.5482600766759071
+"TCGA somatic
+(validation set)",chr6_chr17,NMDetective-A,0.014082078177371504,0.6158912207829311
+"TCGA somatic
+(validation set)",chr6_chr17,NMDetective-B (original),0.08003298743026577,0.6362491494895732
+"TCGA somatic
+(validation set)",chr6_chr17,NMDetective-B (refit),0.37927133288443116,0.6362491494895732
+"TCGA somatic
+(validation set)",chr6_chr17,NMDetective-AI,0.40875302812837333,0.6446598338261907
+"TCGA germline
+(validation set)",chr6_chr17,NMDetective-A,0.008913413332890752,0.6027901821427595
+"TCGA germline
+(validation set)",chr6_chr17,NMDetective-B (original),0.15912301959706987,0.6514639522873142
+"TCGA germline
+(validation set)",chr6_chr17,NMDetective-B (refit),0.3923337785188429,0.6514639522873142
+"TCGA germline
+(validation set)",chr6_chr17,NMDetective-AI,0.36869160927138633,0.628236911425404
+GTEx,chr6_chr17,NMDetective-A,0.06337269286381697,0.5391987531829405
+GTEx,chr6_chr17,NMDetective-B (original),0.10130753777791335,0.524386644671323
+GTEx,chr6_chr17,NMDetective-B (refit),0.2131408234019081,0.524386644671323
+GTEx,chr6_chr17,NMDetective-AI,0.2546594445501974,0.5444264862669129
+"TCGA somatic
+(validation set)",chr3_chr18,NMDetective-A,0.032016031710805026,0.5763568767772447
+"TCGA somatic
+(validation set)",chr3_chr18,NMDetective-B (original),0.08860692377362533,0.5888224731006838
+"TCGA somatic
+(validation set)",chr3_chr18,NMDetective-B (refit),0.32722541400083194,0.5888224731006838
+"TCGA somatic
+(validation set)",chr3_chr18,NMDetective-AI,0.3620668426189957,0.5984164980641844
+"TCGA germline
+(validation set)",chr3_chr18,NMDetective-A,0.00020926227138473585,0.7645133313617846
+"TCGA germline
+(validation set)",chr3_chr18,NMDetective-B (original),0.2086559419748405,0.7653387876941018
+"TCGA germline
+(validation set)",chr3_chr18,NMDetective-B (refit),0.5525147166926305,0.7653387876941018
+"TCGA germline
+(validation set)",chr3_chr18,NMDetective-AI,0.47973139422926525,0.7524111707083679
+GTEx,chr3_chr18,NMDetective-A,0.06337269286381697,0.5391987531829405
+GTEx,chr3_chr18,NMDetective-B (original),0.10130753777791335,0.524386644671323
+GTEx,chr3_chr18,NMDetective-B (refit),0.21315851923215512,0.524386644671323
+GTEx,chr3_chr18,NMDetective-AI,0.28265857104917813,0.5735632900055295

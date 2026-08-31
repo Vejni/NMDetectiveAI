@@ -38,7 +38,7 @@ class NMDShapeRegressor:
     def __init__(
         self,
         ridge_penalty: float = 1.0,
-        long_exon_hinge_nt: Optional[int] = 500,
+        long_exon_hinge_nt: Optional[int] = 2000,
         use_start_clusters: bool = False,
         use_gene_specific_ejc: bool = False,
         use_long_exon_pca: bool = False,
