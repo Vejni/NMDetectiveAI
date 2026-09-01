@@ -16,6 +16,10 @@ reports/
 out/
 wandb/
 
+# ── Model weights ────────────────────────────────────────────────────────
+models/*.pt
+!models/NMDetectiveAI.pt
+
 # ── Development / IDE ────────────────────────────────────────────────────
 .vscode/
 .github/
