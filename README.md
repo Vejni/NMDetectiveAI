@@ -10,7 +10,7 @@ NMDetective-AI is a deep learning model that predicts NMD efficiency for prematu
 ```
 ├── main.py                          <- CLI entry point (data preprocessing, training, manuscript figures)
 ├── models/
-│   └── NMDetectiveAI_fin.pt         <- Trained model weights
+│   └── NMDetectiveAI.pt             <- Trained model weights
 │
 ├── NMD/                             <- Main Python package
 │   ├── config.py                    <- Paths, seeds, and global constants
@@ -176,10 +176,10 @@ python main.py train train-ptc --validation-split chr6_chr17 --output-model-path
 python main.py train train-ptc --validation-split chr3_chr18 --output-model-path models/NMDetectiveAI_chr3_chr18.pt
 
 # Fine-tune on DMS SP (starting from pretrained model)
-python main.py train train-dms-sp --pretrained-model-path models/NMDetectiveAI_fin.pt
+python main.py train train-dms-sp --pretrained-model-path models/NMDetectiveAI.pt
 
 # Gene-level CV on DMS SP
-python main.py train train-dms-sp-cv --pretrained-model-path models/NMDetectiveAI_fin.pt
+python main.py train train-dms-sp-cv --pretrained-model-path models/NMDetectiveAI.pt
 ```
 
 ### Generating Manuscript Figures
@@ -204,7 +204,7 @@ Generate a transcript profile by gene name:
 ```bash
 python main.py predict plot-transcript-predictions \
 	--gene-name TP53 \
-	--model-path models/NMDetectiveAI_fin.pt \
+	--model-path models/NMDetectiveAI.pt \
 	--save-predictions
 ```
 
@@ -218,7 +218,7 @@ Or specify a transcript directly:
 ```bash
 python main.py predict plot-transcript-predictions \
 	--transcript-id ENST00000714408.1 \
-	--model-path models/NMDetectiveAI_fin.pt \
+	--model-path models/NMDetectiveAI.pt \
 	--save-predictions
 ```
 

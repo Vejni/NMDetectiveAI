@@ -270,7 +270,7 @@ def plot_transcript_predictions(
         gene_name=gene_name,
         transcript_id=transcript_id,
         transcript_idx=transcript_idx,
-        model_path=model_path if model_path else MODELS_DIR / "NMDetectiveAI_fin.pt",
+        model_path=model_path if model_path else MODELS_DIR / "NMDetectiveAI.pt",
         max_positions=None,
         gencode_version=gencode_version
     )
@@ -391,7 +391,7 @@ def generate_all_mane_predictions(gencode_version: str = GENCODE_VERSION):
                 gene_name=gene_name,
                 transcript_id=best_transcript.id.split('.')[0],
                 transcript_idx=None,
-                model_path=MODELS_DIR / "NMDetectiveAI_fin.pt",
+                model_path=MODELS_DIR / "NMDetectiveAI.pt",
                 max_positions=None,
                 gencode_version=gencode_version
             )
@@ -475,7 +475,7 @@ def annotate_vcf_with_predictions(
     model, _, _, _, device = _setup_model(config)
     
     # Load model weights
-    model_path = MODELS_DIR / "NMDetectiveAI_fin.pt"
+    model_path = MODELS_DIR / "NMDetectiveAI.pt"
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     
@@ -621,7 +621,7 @@ def annotate_gnomad_with_predictions(
     model, _, _, _, device = _setup_model(config)
     
     # Load model weights
-    model_path = MODELS_DIR / "NMDetectiveAI_fin.pt"
+    model_path = MODELS_DIR / "NMDetectiveAI.pt"
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
     
@@ -716,7 +716,7 @@ def annotate_gnomad_with_predictions(
 @app.command()
 def generate_penultimate_exon_mutations(
     all_transcripts: bool = False,
-    model_path: Path = MODELS_DIR / "NMDetectiveAI_fin.pt",
+    model_path: Path = MODELS_DIR / "NMDetectiveAI.pt",
 ):
     """
     Generate penultimate exon PTC predictions for all genes, inserting PTCs from 

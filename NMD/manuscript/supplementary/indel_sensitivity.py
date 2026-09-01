@@ -17,7 +17,7 @@ from NMD.modeling.features import load_data
 
 SCRIPT_NAME = "indel_sensitivity"
 FINAL_DATASET = "somatic_TCGA_cv_phase3_profile_aware_no_tpm_chr1_chr17"
-FINAL_MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+FINAL_MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 LABEL_COL = "NMDeff_Norm"
 FIGURE_SIZE = (10, 6)
 DPI = 300

@@ -42,7 +42,7 @@ from NMD.manuscript.output import get_paths
 DMS_LE_FILE = PROCESSED_DATA_DIR / "DMS_LE/fitness.csv"
 DMS_LE_ALL_POSITIONS_DIR = PROCESSED_DATA_DIR / "DMS_LE_all_positions"
 PTC_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 
 # Output paths
 OUTPUT_TABLE = TABLES_DIR / 'manuscript' / 'supplementary' / 'long_exon_DMS_PTC_comparison.xlsx'

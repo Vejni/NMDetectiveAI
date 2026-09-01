@@ -47,7 +47,7 @@ EVALUATION_DATASET_STEM = "somatic_TCGA_common_driver_eval"
 DATA_FILE = INTERIM_DATA_DIR / "PTC" / f"{EVALUATION_DATASET_STEM}.csv"
 SEQUENCES_FILE = PROCESSED_DATA_DIR / "PTC" / f"{EVALUATION_DATASET_STEM}.pkl"
 BASELINE_TRAIN_DATA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 
 # Filtering parameters
 MIN_PTC_COUNT = 3  # Minimum number of observations for a PTC to be included

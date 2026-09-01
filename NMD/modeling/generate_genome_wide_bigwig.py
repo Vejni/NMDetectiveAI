@@ -366,7 +366,7 @@ def generate(
         # ── 1. Model ──────────────────────────────────────────────────────
         config = TrainerConfig()
         model, device = _setup_model(config)
-        load_model(model, MODELS_DIR / "NMDetectiveAI_fin.pt", device=device)
+        load_model(model, MODELS_DIR / "NMDetectiveAI.pt", device=device)
         model.eval()
         logger.info(f"Model loaded on {device}")
 

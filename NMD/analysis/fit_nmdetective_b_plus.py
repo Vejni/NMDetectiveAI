@@ -52,7 +52,7 @@ SMOOTH_LEAVES = {
     "Long exon": "smooth_long_exon",
     "EJC / penultimate exon": "smooth_ejc",
 }
-AI_MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+AI_MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 DMS_DATASETS = ("DMS_SP", "DMS_PE", "DMS_LE")
 
 

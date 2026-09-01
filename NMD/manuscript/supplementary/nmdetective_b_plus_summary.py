@@ -53,7 +53,7 @@ SEQUENCE_PATHS = {
     "germline": PTC_DIR / "germline_TCGA.pkl",
     "GTEx": PTC_DIR / "GTEx.pkl",
 }
-AI_MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+AI_MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 B_PLUS_COLOR = COLOURS[7]
 EVALUATION_COLORS = {
     "TCGA validation": COLOURS[5],

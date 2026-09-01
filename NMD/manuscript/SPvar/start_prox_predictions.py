@@ -48,7 +48,7 @@ from torch.utils.data import DataLoader
 # Model and data paths
 SCRIPT_NAME = "start_prox_predictions"
 
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 DMS_SP_FILE = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
 PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 

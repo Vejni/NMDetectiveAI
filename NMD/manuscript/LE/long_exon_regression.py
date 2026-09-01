@@ -62,7 +62,7 @@ TCGA_COLOR = 'darkgray'
 # Figure settings
 FIGURE_SIZE = (6, 5)
 DPI = 300
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 PTC_SEQUENCES = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.pkl"
 PREDICTION_COLOR = COLOURS[6] if len(COLOURS) > 6 else "#333333"
 # Plot styling

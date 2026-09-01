@@ -44,7 +44,7 @@ from NMD.data.transcripts import (
 # ============================================================================
 
 # Model and data paths
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 DMS_SP_FILE = PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv"
 PTC_FILE = PROCESSED_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 CLUSTER_TABLE = TABLES_DIR / "SP" / "cluster_assignments.csv"

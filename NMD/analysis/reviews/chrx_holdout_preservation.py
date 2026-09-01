@@ -28,8 +28,8 @@ OUTPUT_FIGURE = PROJ_ROOT / "manuscript/figures/review_figs/chrx_holdout_preserv
 OUTPUT_TABLE = OUTPUT_FIGURE.with_suffix(".csv")
 LABEL_COL = "NMDeff_Norm"
 CHECKPOINTS = {
-    "NMDetective-AI-original": MODELS_DIR / "NMDetectiveAI.pt",
-    "NMDetective-AI chrX-excluded": MODELS_DIR / "NMDetectiveAI_fin.pt",
+    "NMDetective-AI-original": MODELS_DIR / "NMDetectiveAI_old.pt",
+    "NMDetective-AI chrX-excluded": MODELS_DIR / "NMDetectiveAI.pt",
 }
 CHR_X_DATASETS = {
     "somatic TCGA": PROCESSED_DATA_DIR / "PTC/somatic_TCGA_cv_phase2_retain_singletons",

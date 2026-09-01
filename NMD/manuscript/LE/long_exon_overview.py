@@ -42,7 +42,7 @@ SCRIPT_NAME = "long_exon_overview"
 DMS_LE_FILE = PROCESSED_DATA_DIR / "DMS_LE/fitness.csv"
 DMS_LE_ALL_POSITIONS_DIR = PROCESSED_DATA_DIR / "DMS_LE_all_positions"
 PTC_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 
 # Exon lengths to plot (in order)
 SELECTED_EXON_LENGTHS = ['500bps', '750bps', '2500bps']

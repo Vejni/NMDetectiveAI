@@ -38,7 +38,7 @@ from NMD.modeling.models.NMDetectiveB import NMDetectiveB
 
 # Model and data paths
 SCRIPT_NAME = "penultimate_exon_predictions"
-MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
+MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 PE_DATA_FILE = PROCESSED_DATA_DIR / "DMS_PE" / "fitness.csv"
 PTC_DATA_FILE = INTERIM_DATA_DIR / "PTC" / "somatic_TCGA.csv"
 

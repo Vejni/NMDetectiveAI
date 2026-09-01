@@ -61,7 +61,7 @@ GTEX_PKL = PROCESSED_DATA_DIR / "PTC" / "GTEx.pkl"
 # NMDetective-AI checkpoints for each chromosome holdout. The chr1+chr17 model
 # remains the primary model used elsewhere in the project.
 MODEL_PATHS = {
-    "chr1_chr17": MODELS_DIR / "NMDetectiveAI_fin.pt",
+    "chr1_chr17": MODELS_DIR / "NMDetectiveAI.pt",
     "chr19": MODELS_DIR / "NMDetectiveAI_chr19.pt",
     "chr12_chr21": MODELS_DIR / "NMDetectiveAI_chr12_chr21.pt",
     "chr6_chr17": MODELS_DIR / "NMDetectiveAI_chr6_chr17.pt",

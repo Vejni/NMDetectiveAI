@@ -1653,7 +1653,7 @@ def plot_transcript_ptc_predictions(
 @app.command()
 def plot_dms_sp_gene_predictions(
     dms_file=PROCESSED_DATA_DIR / "DMS_SP" / "fitness.csv",
-    model_path=MODELS_DIR / "NMDetectiveAI_fin.pt",
+    model_path=MODELS_DIR / "NMDetectiveAI.pt",
     output_dir=FIGURES_DIR / "SP",
     loess_frac=0.3,
     dpi=300
