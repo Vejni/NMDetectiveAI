@@ -35,9 +35,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, axis=None, title=None):
     """Plot SpliceAI scores by RNA degradation status and splice-site type."""
-    figure, axis = plt.subplots(figsize=(5, 4))
+    owns_figure = axis is None
+    if owns_figure:
+        figure, axis = plt.subplots(figsize=(5, 4))
+    else:
+        figure = axis.figure
     degradation_order = ("No", "Yes")
     degradation_labels = ("NMD-evading", "NMD-triggering")
     box_data = []
@@ -85,10 +89,13 @@ def plot_from_table(data):
     axis.set_xticklabels(degradation_labels)
     axis.set_xlabel("Minigenes")
     axis.set_ylabel("SpliceAI score")
+    if title:
+        axis.set_title(title, fontsize=12, fontweight="bold")
     axis.set_ylim(0, 0.6)
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
-    figure.tight_layout()
+    if owns_figure:
+        figure.tight_layout()
     return figure
 
 

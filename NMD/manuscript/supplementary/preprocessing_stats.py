@@ -34,6 +34,21 @@ COLOR_INDEL = CONTRASTING_2_COLOURS[0]  # '#ff9e9d' - light pink
 
 FIGURE_SIZE = (18, 13)
 DPI = 300
+SOURCE_DATA_COLUMNS = [
+    "step",
+    "n_snvs",
+    "n_indels",
+    *[
+        f"{prefix}_{statistic}"
+        for prefix in (
+            "last_exon_snv",
+            "last_exon_indel",
+            "triggering_snv",
+            "triggering_indel",
+        )
+        for statistic in ("mean", "ci_lower", "ci_upper")
+    ],
+]
 
 
 # ============================================================================
@@ -72,7 +87,7 @@ def save_source_data(datasets_dict, source_path):
     """Save final-dataset preprocessing statistics in publication source-data form."""
     with pd.ExcelWriter(source_path, engine="openpyxl") as writer:
         for dataset, data in datasets_dict.items():
-            data.to_excel(writer, sheet_name=dataset, index=False)
+            data[SOURCE_DATA_COLUMNS].to_excel(writer, sheet_name=dataset, index=False)
     logger.info(f"Saved source data to {source_path}")
 
 
@@ -109,6 +124,11 @@ def plot_combined_preprocessing_steps(datasets_dict):
     """Plot count and NMD-efficiency trajectories for each final PTC cohort."""
     dataset_order = ["somatic_TCGA", "germline_TCGA", "GTEx"]
     datasets = [(name, datasets_dict[name]) for name in dataset_order]
+    dataset_titles = {
+        "somatic_TCGA": "Somatic TCGA",
+        "germline_TCGA": "Germline TCGA",
+        "GTEx": "GTEx",
+    }
     figure, axes = plt.subplots(len(datasets), 2, figsize=FIGURE_SIZE, squeeze=False)
     line_specs = [
         ("last_exon_snv", "Last-exon SNVs", COLOR_SNV, "o-"),
@@ -116,25 +136,31 @@ def plot_combined_preprocessing_steps(datasets_dict):
         ("triggering_snv", "NMD-triggering SNVs", "#2d8b4d", "s-"),
         ("triggering_indel", "NMD-triggering indels", "#8c564b", "s--"),
     ]
-    legend_handles = None
-
     for row, (dataset_name, data) in enumerate(datasets):
         count_axis, efficiency_axis = axes[row]
         positions = np.arange(len(data))
         labels = _step_labels(data["step"])
         count_axis.bar(positions, data["n_snvs"], color=COLOR_SNV, label="SNVs")
-        count_axis.bar(
-            positions,
-            data["n_indels"],
-            bottom=data["n_snvs"],
-            color=COLOR_INDEL,
-            label="Indels",
+        if data["n_indels"].fillna(0).gt(0).any():
+            count_axis.bar(
+                positions,
+                data["n_indels"],
+                bottom=data["n_snvs"],
+                color=COLOR_INDEL,
+                label="Indels",
+            )
+        count_axis.set_title(
+            f"{chr(ord('a') + row * 2)}  {dataset_titles[dataset_name]} variants retained during preprocessing",
+            loc="left",
+            fontweight="bold",
         )
-        count_axis.set_title(f"{dataset_name.replace('_', ' ')}: retained variants")
         count_axis.set_ylabel("Variants")
         count_axis.grid(axis="y", alpha=0.3)
+        count_axis.legend(loc="upper right", frameon=True)
 
         for prefix, label, color, style in line_specs:
+            if data[f"{prefix}_mean"].notna().sum() == 0:
+                continue
             efficiency_axis.plot(
                 positions, data[f"{prefix}_mean"], style, color=color, label=label,
                 linewidth=1.8, markersize=4,
@@ -147,20 +173,21 @@ def plot_combined_preprocessing_steps(datasets_dict):
                 alpha=0.12,
             )
         efficiency_axis.axhline(0, color="black", linestyle="--", linewidth=0.8)
-        efficiency_axis.set_title(f"{dataset_name.replace('_', ' ')}: mean NMD efficiency")
+        efficiency_axis.set_title(
+            f"{chr(ord('b') + row * 2)}  Mean NMD efficiency during {dataset_titles[dataset_name]} preprocessing",
+            loc="left",
+            fontweight="bold",
+        )
         efficiency_axis.set_ylabel("Mean NMD efficiency")
         efficiency_axis.grid(axis="y", alpha=0.3)
-        legend_handles, _ = efficiency_axis.get_legend_handles_labels()
+        efficiency_axis.legend(loc="upper right", frameon=True, fontsize=8)
 
         for axis in (count_axis, efficiency_axis):
             axis.set_xticks(positions)
             axis.set_xticklabels(labels, rotation=35, ha="right", fontsize=7)
             axis.margins(x=0.01)
 
-    count_handles, count_labels = axes[0, 0].get_legend_handles_labels()
-    figure.legend(count_handles, count_labels, loc="upper center", ncol=2, bbox_to_anchor=(0.26, 1.01))
-    figure.legend(legend_handles, [spec[1] for spec in line_specs], loc="upper center", ncol=2, bbox_to_anchor=(0.73, 1.01))
-    figure.tight_layout(rect=(0, 0, 1, 0.95), h_pad=2.2, w_pad=2.5)
+    figure.tight_layout(h_pad=2.2, w_pad=2.5)
     return figure
 
 
@@ -184,7 +211,7 @@ def plot_from_tables(datasets_dict, paths):
 # ============================================================================
 
 def main(figure_label=None, figure_number=None, regenerate=False):
-    """Generate FigS2 from statistics for the final no-TPM datasets."""
+    """Generate Extended Data Fig. 1 from final-dataset preprocessing statistics."""
     logger.info("=" * 80)
     logger.info("Preprocessing Statistics Analysis")
     logger.info("=" * 80)

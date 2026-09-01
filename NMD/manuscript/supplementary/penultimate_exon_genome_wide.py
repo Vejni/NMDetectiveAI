@@ -501,6 +501,108 @@ def plot_parameter_distributions(df, df_full=None):
     return fig, panel_data
 
 
+def plot_from_tables(df_full, example_tables, container=None,
+                     panel_labels=tuple("abcdef")):
+    """Plot fitted examples and parameter distributions from cached tables."""
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    grid = figure.add_gridspec(3, 2, hspace=0.42, wspace=0.25)
+    axes = [figure.add_subplot(grid[row, column])
+            for row in range(3) for column in range(2)]
+
+    for index, gene_name in enumerate(EXAMPLE_GENES):
+        axis = axes[index]
+        example = example_tables[gene_name]
+        positions = example["position_from_junction"].to_numpy()
+        predictions = example["nmd_efficiency"].to_numpy()
+        fit = df_full.loc[df_full["gene_name"].eq(gene_name)].iloc[0]
+        x_curve = np.linspace(positions.min(), positions.max(), 100)
+        x_norm = (x_curve - fit["x_min"]) / (fit["x_max"] - fit["x_min"])
+        y_curve = four_param_logistic(
+            x_norm, fit["a"], fit["d"], fit["c"], fit["b"]
+        )
+
+        axis.scatter(
+            positions, predictions, c=COLOURS[1], s=20, alpha=0.6,
+            label="Predictions",
+        )
+        axis.axvline(
+            0, color=COLOURS[2], linestyle="--", linewidth=1.5,
+            alpha=0.8, label="Last exon junction",
+        )
+        axis.axvline(
+            -55, color=COLOURS[2], linestyle=":", linewidth=1.5,
+            alpha=0.8, label="55 nt rule",
+        )
+        axis.plot(
+            x_curve, y_curve, color=CONTRASTING_3_COLOURS[2], linewidth=2,
+            label=f"4PL fit (R²={fit['r2']:.2f})",
+        )
+        axis.text(
+            0.02, 0.98,
+            f"A={fit['a']:.2f}\nD={fit['d']:.2f}\n"
+            f"C={fit['c_absolute']:.0f}\nB={fit['b']:.2f}",
+            transform=axis.transAxes, va="top", fontsize=8,
+            bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.8},
+        )
+        axis.set_xlabel("Distance from last exon junction (nt)", fontsize=10)
+        axis.set_ylabel("NMD efficiency", fontsize=10)
+        axis.set_title(
+            f"{panel_labels[index]}  {gene_name} genome-wide predicted profile",
+            fontsize=11, fontweight="bold",
+        )
+        axis.legend(fontsize=8, loc="best")
+        axis.grid(True, alpha=0.3)
+
+    params = [
+        ("a", "Genome-wide lower-plateau estimates", "Lower plateau"),
+        ("d", "Genome-wide upper-plateau estimates", "Upper plateau"),
+        ("c_absolute", "Inflection Point (C)",
+         "Distance upstream from junction (nt)"),
+        ("b", "Genome-wide slope estimates", "Steepness"),
+    ]
+    for index, (parameter, title, xlabel) in enumerate(params, start=2):
+        axis = axes[index]
+        values = df_full[parameter].dropna()
+        lower, upper = values.quantile([0.01, 0.99])
+        values = values.between(lower, upper).loc[lambda mask: mask].index
+        filtered = df_full.loc[values, parameter]
+        axis.hist(
+            filtered, bins=50, color=COLOURS[0], alpha=0.7,
+            edgecolor="black",
+        )
+        median = filtered.median()
+        axis.axvline(
+            median, color="red", linestyle="--", linewidth=2,
+            label=f"Median: {median:.2f}",
+        )
+        axis.text(
+            0.95, 0.95,
+            f"n = {len(filtered)}\nMean: {filtered.mean():.2f}\n"
+            f"Std: {filtered.std():.2f}",
+            transform=axis.transAxes, va="top", ha="right", fontsize=9,
+            bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.8},
+        )
+        axis.set_xlabel(xlabel, fontsize=11)
+        axis.set_ylabel("Count", fontsize=11)
+        display_title = (
+            "Genome-wide inflection-point estimates"
+            if parameter == "c_absolute" else title
+        )
+        axis.set_title(
+            f"{panel_labels[index]}  {display_title}", fontsize=12,
+            fontweight="bold",
+        )
+        axis.legend(fontsize=9)
+        axis.grid(True, alpha=0.3)
+
+    if owns_figure:
+        figure.subplots_adjust(left=0.08, right=0.98, bottom=0.07, top=0.96)
+    else:
+        figure.subplots_adjust(left=0.08, right=0.98, bottom=0.06, top=0.98)
+    return figure
+
+
 def save_source_data(df_full, panel_data, source_path):
     """Save the FigS7 fitted parameters and data used in each plotted panel."""
     with pd.ExcelWriter(source_path, engine="openpyxl") as writer:

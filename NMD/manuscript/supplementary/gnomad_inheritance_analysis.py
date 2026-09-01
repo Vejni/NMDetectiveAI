@@ -248,9 +248,14 @@ def plot_from_table(
     robust_counts: pd.DataFrame,
     statistical_tests: pd.DataFrame,
     clingen_data: pd.DataFrame,
+    show_title: bool = True,
+    container=None,
+    panel_labels: tuple[str, ...] = tuple("abcde"),
 ):
     """Plot test concordance, inheritance distributions, and robust directions."""
-    fig, axes = plt.subplots(3, 2, figsize=(14, 17))
+    owns_figure = container is None
+    fig = plt.figure(figsize=(14, 17)) if owns_figure else container
+    axes = fig.subplots(3, 2)
     ax_correlation, ax_thresholds = axes[0]
     ax_distribution, ax_direction = axes[1]
     ax_clingen = axes[2, 0]
@@ -288,7 +293,7 @@ def plot_from_table(
     ax_correlation.set_ylim(limits)
     ax_correlation.set_xlabel("ln(odds ratio) (Test 1)", fontsize=12, fontweight="bold")
     ax_correlation.set_ylabel("ln(odds ratio) (Test 2)", fontsize=12, fontweight="bold")
-    ax_correlation.set_title("a  Concordance of gene-level tests", fontsize=13, fontweight="bold", loc="left")
+    ax_correlation.set_title(f"{panel_labels[0]}  Concordance of gene-level tests", fontsize=13, fontweight="bold", loc="left")
     ax_correlation.grid(alpha=0.2, linestyle=":")
 
     threshold_correlations = []
@@ -322,7 +327,7 @@ def plot_from_table(
     ax_thresholds.set_ylim(0, 1.0)
     ax_thresholds.set_xlabel("Minimum PTCs per gene", fontsize=12, fontweight="bold")
     ax_thresholds.set_ylabel("Pearson r", fontsize=12, fontweight="bold")
-    ax_thresholds.set_title("b  Concordance by variant count", fontsize=13, fontweight="bold", loc="left")
+    ax_thresholds.set_title(f"{panel_labels[1]}  Concordance by variant count", fontsize=13, fontweight="bold", loc="left")
     ax_thresholds.grid(axis="y", alpha=0.2, linestyle=":")
 
     rng = np.random.default_rng(42)
@@ -371,7 +376,7 @@ def plot_from_table(
     )
     ax_distribution.set_ylabel("log OR (NMD triggering vs NMD evading)", fontsize=12, fontweight="bold")
     ax_distribution.set_title(
-        f"c  Selection statistics by inheritance\nAD vs AR: Test 1 p={p_t1:.2g}; Test 2 p={p_t2:.2g}",
+        f"{panel_labels[2]}  Selection statistics by inheritance\nAD vs AR: Test 1 p={p_t1:.2g}; Test 2 p={p_t2:.2g}",
         fontsize=13,
         fontweight="bold",
         loc="left",
@@ -422,7 +427,7 @@ def plot_from_table(
     ax_direction.set_xticklabels(INHERITANCE_ORDER, rotation=20, ha="right", fontsize=11)
     ax_direction.set_ylabel("Genes passing both FDR filters", fontsize=12, fontweight="bold")
     ax_direction.set_title(
-        f"d  Robust enrichment direction\nAD vs AR Fisher p={fisher_p:.2g}",
+        f"{panel_labels[3]}  Robust enrichment direction\nAD vs AR Fisher p={fisher_p:.2g}",
         fontsize=13,
         fontweight="bold",
         loc="left",
@@ -430,18 +435,26 @@ def plot_from_table(
     ax_direction.legend(frameon=False, fontsize=10)
     ax_direction.grid(axis="y", alpha=0.2)
 
-    _plot_clingen_annotations_axis(ax_clingen, clingen_data)
+    _plot_clingen_annotations_axis(ax_clingen, clingen_data, panel_labels[4])
 
     for axis in (ax_correlation, ax_thresholds, ax_distribution, ax_direction, ax_clingen):
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
-    fig.suptitle(
-        "Gene-level NMD selection, inheritance, and ClinGen annotations",
-        fontsize=16,
-        fontweight="bold",
-        y=0.995,
-    )
-    plt.tight_layout(rect=(0, 0, 1, 0.975), h_pad=2.5, w_pad=2.0)
+    if show_title:
+        fig.suptitle(
+            "Gene-level NMD selection, inheritance, and ClinGen annotations",
+            fontsize=16,
+            fontweight="bold",
+            y=0.995,
+        )
+    top = 0.975 if show_title else 1
+    if owns_figure:
+        fig.tight_layout(rect=(0, 0, 1, top), h_pad=2.5, w_pad=2.0)
+    else:
+        fig.subplots_adjust(
+            left=0.07, right=0.98, bottom=0.05, top=top,
+            hspace=0.42, wspace=0.25,
+        )
     return fig
 
 
@@ -463,7 +476,9 @@ def load_clingen_annotations() -> pd.DataFrame:
     return data
 
 
-def _plot_clingen_annotations_axis(axis, data: pd.DataFrame) -> None:
+def _plot_clingen_annotations_axis(
+    axis, data: pd.DataFrame, panel_label: str = "e"
+) -> None:
     """Plot NMDetective-AI scores by ClinGen NMD annotation on an axis."""
     categories = ("Triggering", "Escaping")
     values = [
@@ -496,7 +511,7 @@ def _plot_clingen_annotations_axis(axis, data: pd.DataFrame) -> None:
     axis.set_xticks((0, 1), categories)
     axis.set_xlabel("ClinGen annotation", fontsize=16)
     axis.set_ylabel("NMDetective-AI", fontsize=16)
-    axis.set_title("e  ClinGen NMD annotations", fontsize=13, fontweight="bold", loc="left")
+    axis.set_title(f"{panel_label}  ClinGen NMD annotations", fontsize=13, fontweight="bold", loc="left")
     axis.tick_params(labelsize=12)
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)

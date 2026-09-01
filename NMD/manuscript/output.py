@@ -23,6 +23,7 @@ from NMD.config import (
     FIGURES_DIR,
     TABLES_DIR,
     MANUSCRIPT_FIGURES_DIR,
+    MANUSCRIPT_EXTENDED_DIR,
     MANUSCRIPT_TABLES_DIR,
 )
 
@@ -81,7 +82,10 @@ def get_paths(
         if figure_number is None:
             raise ValueError("figure_number is required when figure_label is set")
 
-        if figure_number.startswith("FigS"):
+        if figure_number.startswith("FigE"):
+            fig_dir = MANUSCRIPT_EXTENDED_DIR
+            source_dir = MANUSCRIPT_EXTENDED_DIR / "source_data"
+        elif figure_number.startswith("FigS"):
             supplementary_dir = MANUSCRIPT_FIGURES_DIR.parent / "supplementary" / "figures"
             fig_dir = supplementary_dir / figure_number
             source_dir = supplementary_dir / "source_data" / figure_number

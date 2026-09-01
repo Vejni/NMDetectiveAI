@@ -37,9 +37,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, axis=None, title=None):
     """Plot UGA RNA levels along the PTC axis by intercistronic distance."""
-    figure, axis = plt.subplots(figsize=(6, 4))
+    owns_figure = axis is None
+    if owns_figure:
+        figure, axis = plt.subplots(figsize=(6, 4))
+    else:
+        figure = axis.figure
     colors = colormaps["turbo"]
     for index, distance in enumerate(INTERCISTRONIC_DISTANCES):
         values = data[data["PTC_AUG_dist"] == distance]
@@ -53,6 +57,8 @@ def plot_from_table(data):
         )
     axis.set_xlabel("PTC position from 5' to 3' (codons)", fontsize=12)
     axis.set_ylabel("RNA levels", fontsize=12)
+    if title:
+        axis.set_title(title, fontsize=12, fontweight="bold")
     axis.legend(
         title="Intercistronic\ndistance", loc="upper right", ncol=2,
         frameon=False, handlelength=1, columnspacing=0.7, fontsize=8,
@@ -60,7 +66,8 @@ def plot_from_table(data):
     axis.tick_params(labelsize=10)
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
-    figure.tight_layout()
+    if owns_figure:
+        figure.tight_layout()
     return figure
 
 

@@ -245,7 +245,9 @@ def load_source_data(source_path):
 # PLOTTING FUNCTIONS
 # ============================================================================
 
-def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff"):
+def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff",
+                         container=None, selected_exon_lengths=None,
+                         panel_label=None, legend_fontsize=11):
     """
     Create figure with faceted scatter plots comparing DMS and TCGA data.
     
@@ -262,20 +264,22 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
         raise ValueError("FigS10 requires AI predictions before plotting")
     logger.info("Creating figure with scatter plots...")
     
-    fig = plt.figure(figsize=FIGURE_SIZE_COMBINED)
+    selected_exon_lengths = selected_exon_lengths or SELECTED_EXON_LENGTHS
+    owns_figure = container is None
+    fig = plt.figure(figsize=FIGURE_SIZE_COMBINED) if owns_figure else container
     gs = fig.add_gridspec(1, 1, top=0.92, bottom=0.16)
 
     # -------------------------------------------------------------------------
     # Faceted scatter plots in a 3x3 grid for selected exon lengths
     # -------------------------------------------------------------------------
-    n_selected = len(SELECTED_EXON_LENGTHS)
-    n_rows = 3
+    n_selected = len(selected_exon_lengths)
+    n_rows = 2 if n_selected <= 5 else 3
     n_cols = 3
     gs_scatter = gs[0].subgridspec(n_rows, n_cols, hspace=0.32, wspace=0.16)
     
     # First pass: collect all y values to determine common y-axis limits
     all_y_values = []
-    for exon_len in SELECTED_EXON_LENGTHS:
+    for exon_len in selected_exon_lengths:
         # Handle merged category for 125-250bps
         if exon_len == '125-250bps':
             exon_data = dms[dms['exon_length'].isin(['125bps', '250bps'])]
@@ -313,7 +317,7 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
     legend_handles = None
     legend_labels = None
     
-    for i, exon_len in enumerate(SELECTED_EXON_LENGTHS):
+    for i, exon_len in enumerate(selected_exon_lengths):
         row = i // n_cols
         col_idx = i % n_cols
         ax = fig.add_subplot(gs_scatter[row, col_idx])
@@ -427,41 +431,48 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
             bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.9),
             verticalalignment="top",
             horizontalalignment="right",
-            fontsize=10,
+            fontsize=12,
         )
 
         # Only show x-axis label on bottom row
         if row == n_rows - 1:
-            ax.set_xlabel('PTC-EJC Distance (nt)', fontsize=14)
+            ax.set_xlabel('PTC-EJC distance (nt)', fontsize=16)
         
         # Only show y-axis label and ticks on first column
         if col_idx == 0:
-            ax.set_ylabel('NMD efficiency', fontsize=14)
-            ax.tick_params(labelsize=12)
+            ax.set_ylabel('NMD efficiency', fontsize=16)
+            ax.tick_params(labelsize=13)
         else:
             ax.set_yticklabels([])
             ax.tick_params(axis='y', labelsize=0)
-            ax.tick_params(axis='x', labelsize=12)
+            ax.tick_params(axis='x', labelsize=13)
         
         ax.set_ylim(common_ylim)  # Set common y-axis limits
-        ax.set_title(f'Exon Length: {exon_len}', fontsize=14, pad=8)
+        title = f"{exon_len.replace('bps', ' bp').replace('-', '–')} exons"
+        if i == 0 and panel_label:
+            title = f'{panel_label}  {title}'
+        ax.set_title(title, fontsize=16, pad=8, loc="left", fontweight="bold")
         if legend_handles is None:
             legend_handles, legend_labels = ax.get_legend_handles_labels()
         ax.grid(True, alpha=0.3)
     
-    legend_ax = fig.add_subplot(gs_scatter[2, 2])
+    legend_index = n_selected
+    legend_ax = fig.add_subplot(
+        gs_scatter[legend_index // n_cols, legend_index % n_cols]
+    )
     legend_ax.axis('off')
     legend_ax.legend(
         legend_handles,
         legend_labels,
         loc="center",
         ncol=1,
-        fontsize=9,
+        fontsize=legend_fontsize,
         title="Data and fits",
-        title_fontsize=9,
+        title_fontsize=legend_fontsize,
         frameon=False,
     )
-    fig.suptitle(PLOT_TITLE, fontsize=20, fontweight='bold', y=0.975)
+    if owns_figure:
+        fig.suptitle(PLOT_TITLE, fontsize=20, fontweight='bold', y=0.975)
     return fig
 
 # ============================================================================

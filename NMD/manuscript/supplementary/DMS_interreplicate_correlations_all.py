@@ -126,12 +126,11 @@ def load_source_data(source_path):
     return observations, statistics
 
 
-def plot_from_table(observations, statistics):
-    """Plot colored pairwise replicate comparisons in a five-library row."""
-    figure, axes = plt.subplots(1, 5, figsize=(17.5, 3.4), squeeze=False)
+def plot_on_axes(observations, statistics, axes, panel_label=None, panel_labels=None):
+    """Plot colored pairwise replicate comparisons on five existing axes."""
     for config in DATASETS:
         _, column = config["position"]
-        axis = axes[0, column]
+        axis = axes[column]
         panel_statistics = statistics.loc[statistics["dataset"].eq(config["name"])]
         panel_observations = observations.loc[
             observations["dataset"].eq(config["name"])
@@ -158,15 +157,26 @@ def plot_from_table(observations, statistics):
         axis.set_xlim(limits)
         axis.set_ylim(limits)
         axis.set_aspect("equal", adjustable="box")
-        axis.set_title(config["name"], fontsize=10, pad=4)
-        axis.legend(loc="lower right", fontsize=8.5, frameon=True, handletextpad=0.2)
-        axis.tick_params(labelsize=8)
+        title = config["name"]
+        if panel_labels is not None:
+            title = f"{panel_labels[column]}  {title}"
+        elif panel_label is not None and column == 0:
+            title = f"{panel_label}  {title}"
+        axis.set_title(title, fontsize=12, pad=4, loc="left", fontweight="bold")
+        axis.legend(loc="lower right", fontsize=9.5, frameon=True, handletextpad=0.2)
+        axis.tick_params(labelsize=9)
         axis.grid(alpha=0.2, linestyle=":")
-        axis.set_xlabel("RNA level", fontsize=9)
+        axis.set_xlabel("RNA level", fontsize=11)
         if column == 0:
-            axis.set_ylabel("RNA level", fontsize=9)
+            axis.set_ylabel("RNA level", fontsize=11)
         else:
             axis.tick_params(axis="y", labelleft=False)
+
+
+def plot_from_table(observations, statistics):
+    """Plot colored pairwise replicate comparisons in a five-library row."""
+    figure, axes = plt.subplots(1, 5, figsize=(17.5, 3.4), squeeze=False)
+    plot_on_axes(observations, statistics, axes[0])
     figure.tight_layout()
     return figure
 

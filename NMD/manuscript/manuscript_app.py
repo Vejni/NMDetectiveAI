@@ -70,31 +70,20 @@ from NMD.manuscript.selection import (
     TCGA_cancer_genes,
 )
 from NMD.manuscript.supplementary import (
-    NMDeff_distributions,
     SP_all_raw,
-    preprocessing_stats,
     top_long_exons,
-    hyperparameter_sweep,
-    long_exon_DMS_PTC_comparison_full,
-    penultimate_exon_genome_wide,
-    DMS_interreplicate_correlations_all,
-    DMS_interreplicate_correlations_filtered,
-    DMS_PE_raw,
-    DMS_LE_raw,
-    DMS_LE_exon_length,
-    DMS_stop_codon_levels,
-    DMS_spliceai_scores,
-    SPreinit_raw_non_aug,
-    SPreinit_raw_aug,
-    SPreinit_downstream_trinuc,
-    start_prox_genome_wide_clusters,
-    gnomad_rule_ai_disagreements,
-    gnomad_inheritance_analysis,
-    intermediate_class_sensitivity,
-    expression_nmd_efficiency,
-    splicing_confounding,
-    indel_sensitivity,
-    nmdetective_b_plus_summary,
+)
+from NMD.manuscript.supplementary.extended import (
+    extended_data_e1,
+    extended_data_e2,
+    extended_data_e3,
+    extended_data_e4,
+    extended_data_e5,
+    extended_data_e6,
+    extended_data_e7,
+    extended_data_e8,
+    extended_data_e9,
+    extended_data_e10,
 )
 
 from NMD.manuscript.output import get_paths
@@ -156,65 +145,41 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("g", TCGA_TSG_OG, ".csv"),
         ("h", TCGA_cancer_genes, ".csv"),
     ],
+    "FigE1": [
+        ("", extended_data_e1, ".xlsx"),
+    ],
+    "FigE2": [
+        ("", extended_data_e2, ".xlsx"),
+    ],
+    "FigE3": [
+        ("", extended_data_e3, ".xlsx"),
+    ],
+    "FigE4": [
+        ("", extended_data_e4, ".xlsx"),
+    ],
+    "FigE5": [
+        ("", extended_data_e5, ".xlsx"),
+    ],
+    "FigE6": [
+        ("", extended_data_e6, ".xlsx"),
+    ],
+    "FigE7": [
+        ("", extended_data_e7, ".xlsx"),
+    ],
+    "FigE8": [
+        ("", extended_data_e8, ".xlsx"),
+    ],
+    "FigE9": [
+        ("", extended_data_e9, ".xlsx"),
+    ],
+    "FigE10": [
+        ("", extended_data_e10, ".xlsx"),
+    ],
     "FigS2": [
-        ("", preprocessing_stats, ".xlsx"),
-    ],
-    "FigS3": [
-        ("a", NMDeff_distributions, ".xlsx"),
-        ("b", splicing_confounding, ".xlsx"),
-        ("c", expression_nmd_efficiency, ".csv"),
-    ],
-    "FigS4": [
-        ("a", hyperparameter_sweep, ".csv"),
-        ("b", indel_sensitivity, ".xlsx"),
-    ],
-    "FigS5": [
-        ("a", DMS_interreplicate_correlations_all, ".xlsx"),
-        ("b", DMS_interreplicate_correlations_filtered, ".xlsx"),
-        ("c", DMS_interreplicate_correlations_filtered, ".xlsx"),
-        ("d", DMS_stop_codon_levels, ".xlsx"),
-    ],
-    "FigS6": [
-        ("", DMS_PE_raw, ".csv"),
-    ],
-    "FigS7": [
-        ("", penultimate_exon_genome_wide, ".xlsx"),
-    ],
-    "FigS8": [
-        ("", DMS_LE_raw, ".csv"),
-    ],
-    "FigS9": [
-        ("", DMS_LE_exon_length, ".csv"),
-    ],
-    "FigS10": [
-        ("", long_exon_DMS_PTC_comparison_full, ".xlsx"),
-    ],
-    "FigS11": [
         ("", top_long_exons, ".xlsx"),
     ],
-    "FigS12": [
+    "FigS3": [
         ("", SP_all_raw, ".csv"),
-    ],
-    "FigS13": [
-        ("", start_prox_genome_wide_clusters, ".xlsx"),
-    ],
-    "FigS14": [
-        ("a", SPreinit_raw_non_aug, ".csv"),
-        ("b", SPreinit_raw_aug, ".csv"),
-        ("c", SPreinit_downstream_trinuc, ".csv"),
-        ("d", DMS_spliceai_scores, ".csv"),
-    ],
-    "FigS15": [
-        ("", intermediate_class_sensitivity, ".xlsx"),
-    ],
-    "FigS16": [
-        ("", gnomad_rule_ai_disagreements, ".xlsx"),
-    ],
-    "FigS17": [
-        ("", gnomad_inheritance_analysis, ".xlsx"),
-    ],
-    "FigS18": [
-        ("", nmdetective_b_plus_summary, ".xlsx"),
     ],
 }
 
@@ -292,7 +257,7 @@ def gen_panel(
     
     # Parse panel_id to extract figure and panel letters
     # Expected format: fig2a, Fig7c, fig2cde, supplementarySomething, etc.
-    match = re.match(r'(figs?\d+|supplementary)([a-z0-9_]+)?', panel_id.lower())
+    match = re.match(r'(fig(?:s|e)?\d+|supplementary)([a-z0-9_]+)?', panel_id.lower())
     if not match:
         logger.error(f"Invalid panel ID format: {panel_id}. Expected format: fig2a, Fig7c, etc.")
         raise typer.Exit(1)
@@ -300,9 +265,11 @@ def gen_panel(
     figure_number = match.group(1)
     panel_letters = match.group(2) or ""
     
-    # Convert fig2 -> Fig2 and figs2 -> FigS2 for consistency.
+    # Normalize main, supplementary, and extended-data figure identifiers.
     if figure_number.startswith("figs"):
         figure_number = "FigS" + figure_number[4:]
+    elif figure_number.startswith("fige"):
+        figure_number = "FigE" + figure_number[4:]
     elif figure_number.startswith("fig"):
         figure_number = "Fig" + figure_number[3:]
     
@@ -401,6 +368,16 @@ def gen_supplementary(
     """Generate all supplementary figures."""
     for figure_number in FIGURE_REGISTRY:
         if figure_number.startswith("FigS"):
+            generate_figs(fig=figure_number, regenerate=regenerate)
+
+
+@app.command(name="extended")
+def gen_extended(
+    regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
+):
+    """Generate all extended data figures."""
+    for figure_number in FIGURE_REGISTRY:
+        if figure_number.startswith("FigE"):
             generate_figs(fig=figure_number, regenerate=regenerate)
 
 

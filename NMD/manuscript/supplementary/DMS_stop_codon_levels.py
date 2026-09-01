@@ -73,10 +73,10 @@ def load_source_data(source_path):
     return observations, statistics
 
 
-def plot_from_table(observations, statistics):
-    """Plot RNA levels by stop codon with fold-change and p-value annotations."""
-    figure, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=False)
-    for axis, panel in zip(axes, [spec[0] for spec in PANEL_SPECS]):
+def plot_on_axes(observations, statistics, axes, panel_labels=None):
+    """Plot RNA levels by stop codon on three existing axes."""
+    panels = [spec[0] for spec in PANEL_SPECS]
+    for panel_index, (axis, panel) in enumerate(zip(axes, panels)):
         panel_data = observations.loc[observations["panel"].eq(panel)]
         values = [
             panel_data.loc[panel_data["stop_type"].eq(stop_type), "RNA_level"]
@@ -104,16 +104,26 @@ def plot_from_table(observations, statistics):
                 f"FC={result.fold_change:.2f}\np={_format_pvalue(result.pvalue)}",
                 ha="center",
                 va="bottom",
-                fontsize=8,
+                fontsize=9,
             )
         axis.set_xticks(range(1, len(STOP_ORDER) + 1))
         axis.set_xticklabels(STOP_ORDER)
-        axis.set_title(panel, fontsize=11)
+        title = panel.replace("\n", " ")
+        if panel_labels is not None:
+            title = f"{panel_labels[panel_index]}  {title}"
+        axis.set_title(title, fontsize=12, loc="left", fontweight="bold")
+        axis.tick_params(labelsize=10)
         axis.set_ylim(minimum - span * 0.05, maximum + span * 0.25)
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
 
-    axes[0].set_ylabel("RNA levels")
+    axes[0].set_ylabel("RNA levels", fontsize=11)
+
+
+def plot_from_table(observations, statistics):
+    """Plot RNA levels by stop codon with fold-change and p-value annotations."""
+    figure, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=False)
+    plot_on_axes(observations, statistics, axes)
     figure.tight_layout()
     return figure
 

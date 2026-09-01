@@ -32,9 +32,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, axis=None, title=None):
     """Plot RNA levels along the start-proximal PTC axis by stop type."""
-    figure, axis = plt.subplots(figsize=(6, 4))
+    owns_figure = axis is None
+    if owns_figure:
+        figure, axis = plt.subplots(figsize=(6, 4))
+    else:
+        figure = axis.figure
     for stop_type, color in STOP_COLORS.items():
         values = data[data["stop_type"] == stop_type]
         axis.errorbar(
@@ -44,6 +48,8 @@ def plot_from_table(data):
         )
     axis.set_xlabel("PTC position from 5' to 3' (codons)", fontsize=12)
     axis.set_ylabel("RNA levels", fontsize=12)
+    if title:
+        axis.set_title(title, fontsize=12, fontweight="bold")
     axis.legend(
         title="Stop type", loc="upper center", bbox_to_anchor=(0.5, 1.08),
         ncol=3, frameon=False, handlelength=1, columnspacing=0.7,
@@ -51,7 +57,8 @@ def plot_from_table(data):
     axis.tick_params(labelsize=10)
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
-    figure.tight_layout()
+    if owns_figure:
+        figure.tight_layout()
     return figure
 
 

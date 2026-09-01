@@ -20,6 +20,7 @@ FIGURES_DIR = REPORTS_DIR / "figures"
 TABLES_DIR = REPORTS_DIR / "tables"
 
 MANUSCRIPT_FIGURES_DIR = PROJ_ROOT / "manuscript" / "figures"
+MANUSCRIPT_EXTENDED_DIR = PROJ_ROOT / "manuscript" / "extended"
 MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR = PROJ_ROOT / "manuscript" / "supplementary" / "figures"
 MANUSCRIPT_TABLES_DIR = PROJ_ROOT / "manuscript" / "supplementary" / "tables"
 

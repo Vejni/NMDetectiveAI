@@ -39,11 +39,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, container=None, panel_label=None, panel_labels=None):
     """Plot raw RNA levels along the penultimate-exon PTC position axis."""
-    figure, axes = plt.subplots(1, 2, figsize=FIGURE_SIZE, sharey=False)
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = figure.subplots(1, 2, sharey=False)
 
-    for axis, gene in zip(axes, GENES):
+    for index, (axis, gene) in enumerate(zip(axes, GENES)):
         gene_data = data[data["gene"] == gene]
         for stop_type, color in STOP_COLORS.items():
             values = gene_data[gene_data["stop_type"] == stop_type]
@@ -67,7 +69,10 @@ def plot_from_table(data):
             linestyle=(0, (2, 2)),
             linewidth=1,
         )
-        axis.set_title(gene, fontsize=14, pad=2)
+        title = f"{gene} penultimate-exon DMS RNA levels"
+        if panel_labels is not None:
+            title = f"{panel_labels[index]}  {title}"
+        axis.set_title(title, fontsize=14, pad=2, loc="left", fontweight="bold")
         axis.set_xlabel("PTC position 5'-3' (nts)", fontsize=12)
         axis.tick_params(labelsize=10)
         axis.spines["top"].set_visible(False)
@@ -75,6 +80,11 @@ def plot_from_table(data):
 
     axes[0].set_ylabel("RNA levels", fontsize=12)
     handles, labels = axes[0].get_legend_handles_labels()
+    if panel_label and panel_labels is None:
+        axes[0].text(
+            -0.08, 1.12, panel_label, transform=axes[0].transAxes,
+            fontsize=16, fontweight="bold", va="top", ha="right",
+        )
     figure.legend(
         handles,
         labels,
@@ -86,7 +96,10 @@ def plot_from_table(data):
         handlelength=1,
         columnspacing=0.7,
     )
-    figure.tight_layout(rect=(0, 0, 1, 0.92), w_pad=2)
+    if owns_figure:
+        figure.tight_layout(rect=(0, 0, 1, 0.92), w_pad=2)
+    else:
+        figure.subplots_adjust(left=0.07, right=0.98, bottom=0.16, top=0.82, wspace=0.18)
     return figure
 
 

@@ -120,13 +120,17 @@ def _save_supplementary_table(fits: pd.DataFrame) -> None:
     logger.info(f"Saved genome-wide start-proximal fit parameters to {table_path}")
 
 
-def _plot(source_data: dict[str, pd.DataFrame]):
+def _plot(source_data: dict[str, pd.DataFrame], container=None, panel_label=None):
     """Plot three representative genes and the curve distribution per cluster."""
     fits = source_data["sigmoid_parameters"]
     examples = source_data["example_predictions"]
     averages = source_data["cluster_averages"]
     clusters = sorted(fits["cluster"].unique())
-    figure, axes = plt.subplots(len(clusters), N_EXAMPLES + 1, figsize=(16, 10.5), sharey=True, squeeze=False)
+    owns_figure = container is None
+    figure = plt.figure(figsize=(16, 10.5)) if owns_figure else container
+    axes = figure.subplots(
+        len(clusters), N_EXAMPLES + 1, sharey=True, squeeze=False
+    )
 
     for row, cluster in enumerate(clusters):
         cluster_examples = examples[examples["cluster"] == cluster]
@@ -135,7 +139,10 @@ def _plot(source_data: dict[str, pd.DataFrame]):
             fit = fits[(fits["cluster"] == cluster) & (fits["gene"] == gene)].iloc[0]
             axis.scatter(gene_data["cds_position"], gene_data["prediction"], color="#2778ff", alpha=0.6, s=15)
             axis.plot(gene_data["cds_position"], gene_data["fitted_prediction"], color="#fb4d3d", linewidth=1.7)
-            axis.set_title(f"Cluster {cluster} · {gene}", fontsize=9, fontweight="bold")
+            title = f"Cluster {cluster} · {gene}"
+            if row == 0 and column == 0 and panel_label:
+                title = f"{panel_label}  {title}"
+            axis.set_title(title, fontsize=9, fontweight="bold")
             axis.text(0.97, 0.05, f"A={fit.A:.2f}  K={fit.K:.2f}\nB={fit.B:.2f}  M={fit.M:.2f}\nR²={fit.r2:.2f}", transform=axis.transAxes, ha="right", va="bottom", fontsize=7)
             axis.set_ylim(-1, 1)
             axis.grid(alpha=0.25, linestyle=":")
@@ -163,7 +170,13 @@ def _plot(source_data: dict[str, pd.DataFrame]):
         average_axis.grid(alpha=0.25, linestyle=":")
         if row == len(clusters) - 1:
             average_axis.set_xlabel("Normalised CDS position", fontsize=9)
-    figure.tight_layout()
+    if owns_figure:
+        figure.tight_layout()
+    else:
+        figure.subplots_adjust(
+            left=0.06, right=0.99, bottom=0.07, top=0.97,
+            hspace=0.28, wspace=0.18,
+        )
     return figure
 
 

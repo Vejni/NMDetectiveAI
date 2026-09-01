@@ -17,11 +17,11 @@ REVIEW_DIR = Path(__file__).resolve().parents[3] / "reviews" / "gnomad"
 POLICIES = (
     (
         "evading_plus_intermediate",
-        "a  Intermediate calls classified as NMD-evading",
+        "a  Gene-level selection when intermediate calls are NMD-evading",
     ),
     (
         "triggering_plus_intermediate",
-        "b  Intermediate calls classified as NMD-triggering",
+        "b  Gene-level selection when intermediate calls are NMD-triggering",
     ),
 )
 DPI = 300
@@ -111,11 +111,15 @@ def _plot_policy(axis, data: pd.DataFrame, title: str) -> None:
     axis.spines["right"].set_visible(False)
 
 
-def plot_from_tables(tables: dict[str, pd.DataFrame]):
+def plot_from_tables(
+    tables: dict[str, pd.DataFrame], container=None, panel_labels=("a", "b")
+):
     """Plot alternate intermediate-call policies as paired lollipop panels."""
-    figure, axes = plt.subplots(1, 2, figsize=(16, 9), sharey=False)
-    for axis, (policy, title) in zip(axes, POLICIES):
-        _plot_policy(axis, tables[policy], title)
+    owns_figure = container is None
+    figure = plt.figure(figsize=(16, 9)) if owns_figure else container
+    axes = figure.subplots(1, 2, sharey=False)
+    for axis, (policy, title), panel_label in zip(axes, POLICIES, panel_labels):
+        _plot_policy(axis, tables[policy], f"{panel_label}  {title[3:]}")
 
     legend_handles = [
         plt.Line2D([], [], color="#555555", marker="o", linestyle="None", label="Test 1"),
@@ -138,7 +142,10 @@ def plot_from_tables(tables: dict[str, pd.DataFrame]):
         orientation="vertical",
     )
     colorbar.set_label("LOEUF decile", fontsize=10)
-    figure.tight_layout(rect=(0, 0.04, 0.9, 1))
+    if owns_figure:
+        figure.tight_layout(rect=(0, 0.04, 0.9, 1))
+    else:
+        figure.subplots_adjust(left=0.11, right=0.9, bottom=0.12, top=0.96, wspace=0.42)
     return figure
 
 

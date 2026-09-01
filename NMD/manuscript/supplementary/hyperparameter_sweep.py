@@ -78,13 +78,8 @@ def load_source_data(source_path):
 # PLOTTING
 # ============================================================================
 
-def plot_from_table(df, paths):
-    """Generate scatter plot with running minimum from processed data."""
-    logger.info("Generating plot...")
-    
-    # Create figure
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    
+def plot_on_axis(df, ax, title=PLOT_TITLE):
+    """Plot sweep results on an existing axis."""
     # Get column names
     id_col = df.columns[0]  # "Index"
     loss_col = df.columns[1]  # "Best Val Loss"
@@ -134,8 +129,15 @@ def plot_from_table(df, paths):
     # Set x-axis to show integer ticks
     ax.set_xticks(range(1, len(df) + 1, 5))
     
-    plt.title(PLOT_TITLE, fontsize=16, fontweight='bold')
-    plt.tight_layout()
+    ax.set_title(title, fontsize=16, fontweight='bold', loc="left")
+
+
+def plot_from_table(df, paths):
+    """Generate scatter plot with running minimum from processed data."""
+    logger.info("Generating plot...")
+    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
+    plot_on_axis(df, ax)
+    fig.tight_layout()
     
     fig.savefig(paths.figure_png, dpi=DPI)
     fig.savefig(paths.figure_pdf)

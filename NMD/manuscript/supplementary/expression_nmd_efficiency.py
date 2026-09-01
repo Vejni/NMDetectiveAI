@@ -20,7 +20,7 @@ EXPRESSION_BINS = [-np.inf, 5, 10, 25, 50, np.inf]
 EXPRESSION_LABELS = ["1-5", "5-10", "10-25", "25-50", ">=50"]
 PREDICTION_COLUMN = "prediction"
 KEYS = ["chr", "start_pos", "Ref", "Alt", "transcript_id"]
-QUANTITY_LABELS = {"NMDeff": "Raw ASE NMD efficiency", "NMDeff_Norm": "Processed ASE NMD efficiency", PREDICTION_COLUMN: "NMDetective-AI_fin prediction"}
+QUANTITY_LABELS = {"NMDeff": "Raw ASE NMD efficiency", "NMDeff_Norm": "Processed ASE NMD efficiency", PREDICTION_COLUMN: "NMDetective-AI prediction"}
 FIGURE_SIZE = (16, 6)
 DPI = 300
 
@@ -76,23 +76,33 @@ def load_source_data(source_path):
     return data
 
 
-def plot_from_table(data):
+def plot_from_table(data, container=None, panel_label=None, panel_labels=None):
     """Plot raw and processed observations alongside final-model predictions."""
     long_data = data.melt(id_vars=["source", "expression_bin"], value_vars=list(QUANTITY_LABELS), var_name="quantity", value_name="value")
     long_data["quantity"] = long_data["quantity"].replace(QUANTITY_LABELS)
     sns.set_theme(style="whitegrid", context="notebook")
-    figure, axes = plt.subplots(1, 3, figsize=FIGURE_SIZE, sharey=True)
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = figure.subplots(1, 3, sharey=True)
     legend_handles = None
-    for axis, source in zip(axes, DATASETS):
+    for index, (axis, source) in enumerate(zip(axes, DATASETS)):
         sns.boxplot(data=long_data.loc[long_data["source"].eq(source)], x="expression_bin", y="value", hue="quantity", hue_order=list(QUANTITY_LABELS.values()), order=EXPRESSION_LABELS, showfliers=False, ax=axis)
-        axis.set_title(source)
+        title = f"{source}: expression dependence"
+        if panel_labels is not None:
+            title = f"{panel_labels[index]}  {title}"
+        elif panel_label is not None and source == next(iter(DATASETS)):
+            title = f"{panel_label}  {title}"
+        axis.set_title(title, loc="left", fontweight="bold")
         axis.set_xlabel("Median transcript TPM")
-        axis.set_ylabel("NMD efficiency" if axis is axes[0] else "")
+        axis.set_ylabel("Normalized NMD efficiency" if axis is axes[0] else "")
         axis.tick_params(axis="x", rotation=30)
         legend_handles, _ = axis.get_legend_handles_labels()
         axis.legend_.remove()
-    figure.legend(legend_handles, list(QUANTITY_LABELS.values()), title="Quantity", loc="upper center", bbox_to_anchor=(0.5, 1.02), ncol=3, fontsize=12, title_fontsize=13)
-    figure.tight_layout(rect=(0, 0, 1, 0.88))
+    figure.legend(legend_handles, list(QUANTITY_LABELS.values()), title="Quantity", loc="lower center", bbox_to_anchor=(0.5, -0.04), ncol=3, fontsize=12, title_fontsize=13)
+    if owns_figure:
+        figure.tight_layout(rect=(0, 0, 1, 0.88))
+    else:
+        figure.subplots_adjust(left=0.07, right=0.98, bottom=0.38, top=0.9, wspace=0.18)
     return figure
 
 

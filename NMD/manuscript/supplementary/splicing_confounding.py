@@ -85,20 +85,34 @@ def load_source_data(source_path):
     return sheets["splice_proximity_summary"], sheets["pangolin_summary"], sheets["pangolin_observations"]
 
 
-def plot_from_table(pangolin_data, summary):
+def plot_from_table(
+    pangolin_data, summary, container=None, panel_label=None, panel_labels=None
+):
     """Plot unadjusted Pangolin score and NMD-efficiency density by cohort."""
-    figure, axes = plt.subplots(1, 3, figsize=FIGURE_SIZE, sharex=True, sharey=True)
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = figure.subplots(1, 3, sharex=True, sharey=True)
     hexbin = None
-    for axis, name in zip(axes, DATASETS):
+    for index, (axis, name) in enumerate(zip(axes, DATASETS)):
         subset = pangolin_data.loc[pangolin_data["dataset"].eq(name)]
         hexbin = axis.hexbin(subset["abs_pangolin_score"], subset["NMDeff"], gridsize=40, mincnt=1, bins="log", cmap="Blues", linewidths=0)
         stats = summary.loc[summary["dataset"].eq(name)].iloc[0]
-        axis.set_title(f"{name}\nSpearman r={stats['spearman_rho_all']:.3f}, p={stats['spearman_pvalue_all']:.1e}")
+        title = f"{name}: Pangolin association"
+        if panel_labels is not None:
+            title = f"{panel_labels[index]}  {title}"
+        elif panel_label is not None and name == DATASETS[0]:
+            title = f"{panel_label}  {title}"
+        axis.set_title(
+            f"{title}\nSpearman r={stats['spearman_rho_all']:.3f}",
+            loc="left",
+            fontweight="bold",
+        )
         axis.set_xlabel("Absolute Pangolin score")
         axis.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("NMDeff")
-    figure.subplots_adjust(right=0.9)
-    figure.colorbar(hexbin, ax=axes, pad=0.02, label="log10(count)")
+    axes[0].set_ylabel("Normalized NMD efficiency")
+    figure.subplots_adjust(left=0.07, right=0.98, bottom=0.12, top=0.84, wspace=0.18)
+    colorbar_axis = figure.add_axes([0.985, 0.18, 0.012, 0.58])
+    figure.colorbar(hexbin, cax=colorbar_axis, label="log10(count)")
     return figure
 
 

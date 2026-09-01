@@ -106,7 +106,7 @@ def load_source_data(source_path):
 # PLOTTING
 # ============================================================================
 
-def plot_nmd_analysis(df, col):
+def plot_nmd_analysis(df, col, container=None, panel_label=None, panel_labels=None):
     """
     Create comprehensive NMD analysis plots for different datasets.
     
@@ -143,7 +143,10 @@ def plot_nmd_analysis(df, col):
         y_limits = None
     
     # Create figure
-    fig, axes = plt.subplots(len(datasets), 3, figsize=FIGURE_SIZE)
+    owns_figure = container is None
+    fig = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = fig.subplots(len(datasets), 3)
+    labels = iter(panel_labels) if panel_labels is not None else None
     
     # Ensure axes is 2D even with single dataset
     if len(datasets) == 1:
@@ -186,7 +189,7 @@ def plot_nmd_analysis(df, col):
                 data=triggering_group, 
                 x='NMDeff', 
                 ax=ax_nmdeff,
-                label='NMD-triggering', 
+                label='NMD-triggering (no evading rule)',
                 color=COLOR_TRIGGERING,
                 bw_adjust=0.5, 
                 linewidth=3
@@ -220,7 +223,13 @@ def plot_nmd_analysis(df, col):
                 linewidth=2
             )
         
-        ax_nmdeff.set_title(f"{dataset.replace('_', ' ')}")
+        dataset_title = dataset.replace('_', ' ')
+        raw_title = f"{dataset_title}: raw efficiency"
+        if labels is not None:
+            raw_title = f"{next(labels)}  {raw_title}"
+        elif panel_label is not None and i == 0:
+            raw_title = f"{panel_label}  {raw_title}"
+        ax_nmdeff.set_title(raw_title, loc="left", fontweight="bold")
         ax_nmdeff.set_xlabel('Raw NMD efficiency')
         ax_nmdeff.set_ylabel('Density')
         ax_nmdeff.grid(True, alpha=0.3)
@@ -248,7 +257,7 @@ def plot_nmd_analysis(df, col):
                 data=triggering_group, 
                 x=col, 
                 ax=ax_dist,
-                label='NMD-triggering', 
+                label='NMD-triggering (no evading rule)',
                 color=COLOR_TRIGGERING,
                 bw_adjust=0.5, 
                 linewidth=3
@@ -282,7 +291,10 @@ def plot_nmd_analysis(df, col):
                 linewidth=2
             )
         
-        ax_dist.set_title(f"{dataset.replace('_', ' ')}")
+        normalized_title = f"{dataset_title}: normalized efficiency"
+        if labels is not None:
+            normalized_title = f"{next(labels)}  {normalized_title}"
+        ax_dist.set_title(normalized_title, loc="left", fontweight="bold")
         ax_dist.set_xlabel('Normalized NMD efficiency')
         ax_dist.set_ylabel('Density')
         ax_dist.grid(True, alpha=0.3)
@@ -344,7 +356,10 @@ def plot_nmd_analysis(df, col):
             patch.set_facecolor(color)
             patch.set_alpha(0.7)
         
-        ax_box.set_title(f"{dataset.replace('_', ' ')}")
+        rules_title = f"{dataset_title}: positional-rule groups"
+        if labels is not None:
+            rules_title = f"{next(labels)}  {rules_title}"
+        ax_box.set_title(rules_title, loc="left", fontweight="bold")
         ax_box.set_ylabel('Normalized NMD efficiency')
         ax_box.tick_params(axis='x', rotation=30, labelsize=8)
         ax_box.tick_params(axis='y', labelsize=9)
@@ -362,7 +377,10 @@ def plot_nmd_analysis(df, col):
         frameon=False,
         bbox_to_anchor=(0.5, 1.01),
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.95), h_pad=2.0, w_pad=2.0)
+    if owns_figure:
+        fig.tight_layout(rect=(0, 0, 1, 0.95), h_pad=2.0, w_pad=2.0)
+    else:
+        fig.subplots_adjust(left=0.06, right=0.98, bottom=0.03, top=0.94, hspace=0.38, wspace=0.24)
     return fig
 
 

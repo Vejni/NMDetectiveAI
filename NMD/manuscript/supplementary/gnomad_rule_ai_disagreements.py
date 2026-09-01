@@ -1,4 +1,4 @@
-"""FigS16: NMDetective-AI scores for rule-concordant and discordant PTCs."""
+"""Plot NMDetective-AI scores for rule-concordant and discordant PTCs."""
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,6 @@ from NMD.manuscript.selection.gnomad_rarity_and_constrain import COMMON_PTC_FILE
 SCRIPT_NAME = "gnomad_rule_ai_disagreements"
 SUPPLEMENTARY_TABLE = MANUSCRIPT_TABLES_DIR / "gnomad_rule_ai_disagreements.xlsx"
 DPI = 300
-FIGURE_SIZE = (14, 18)
 GROUP_ORDER = (
     "Rule triggering / AI triggering",
     "Rule triggering / AI evading",
@@ -358,9 +357,17 @@ def _plot_cohort_distribution(axis, cohort_scores, parameters, thresholds, frequ
         [EVADING_2_TRIGGERING_COLOUR_GRAD[0], EVADING_2_TRIGGERING_COLOUR_GRAD[4]],
     ):
         axis.axvline(threshold, color=color, linestyle=":", linewidth=1.8)
-    axis.set_title(f"{frequency} PTCs (n={len(predictions):,})", fontsize=13, fontweight="bold")
     axis.set_ylabel("Density", fontsize=11, fontweight="bold")
-    axis.legend(frameon=False, fontsize=9, ncol=2)
+    axis.legend(frameon=True, fontsize=9, ncol=1, loc="upper right")
+    axis.text(
+        0.97,
+        0.58,
+        f"n={len(predictions):,}",
+        transform=axis.transAxes,
+        ha="right",
+        va="top",
+        fontsize=10,
+    )
 
 
 def _plot_cohort_boxplot(axis, cohort_scores, thresholds, frequency):
@@ -405,78 +412,184 @@ def _plot_cohort_boxplot(axis, cohort_scores, thresholds, frequency):
     axis.set_ylabel("NMDetective-AI prediction", fontsize=11, fontweight="bold")
 
 
-def plot_from_table(cohort_scores, scores, summary, parameters, thresholds):
-    """Plot final-model cohort distributions and rule/AI score comparisons."""
-    fig, axes = plt.subplots(4, 2, figsize=FIGURE_SIZE)
-    panel_labels = tuple("abcdefgh")
-
+def plot_cohort_panels(
+    cohort_scores, parameters, thresholds, container=None,
+    panel_labels=("a", "b", "c", "d"),
+):
+    """Plot rare and common score distributions and classifications."""
+    owns_figure = container is None
+    figure = plt.figure(figsize=(14, 9)) if owns_figure else container
+    axes = figure.subplots(2, 2)
     _plot_cohort_distribution(axes[0, 0], cohort_scores, parameters, thresholds, "Rare")
     _plot_cohort_boxplot(axes[0, 1], cohort_scores, thresholds, "Rare")
     _plot_cohort_distribution(axes[1, 0], cohort_scores, parameters, thresholds, "Common")
     _plot_cohort_boxplot(axes[1, 1], cohort_scores, thresholds, "Common")
+    panel_titles = (
+        "Rare-variant NMDetective-AI score distribution",
+        "Rare-variant calls by AI classification",
+        "Common-variant NMDetective-AI score distribution",
+        "Common-variant calls by AI classification",
+    )
+    for panel_label, panel_title, axis in zip(
+        panel_labels, panel_titles, axes.flat
+    ):
+        axis.set_title(
+            f"{panel_label}  {panel_title}", loc="left",
+            fontsize=13, fontweight="bold", pad=12,
+        )
+        axis.spines["top"].set_visible(False)
+        axis.spines["right"].set_visible(False)
+    for axis in axes[:, 0]:
+        axis.set_xlabel("NMDetective-AI prediction", fontsize=11, fontweight="bold")
+    if owns_figure:
+        figure.tight_layout(h_pad=2.2, w_pad=2.0)
+    else:
+        figure.subplots_adjust(
+            left=0.07, right=0.98, bottom=0.1, top=0.95,
+            hspace=0.4, wspace=0.24,
+        )
+    return figure
 
+
+def plot_cohort_distributions(
+    cohort_scores, parameters, thresholds, container=None,
+    panel_labels=("a", "b"),
+):
+    """Plot rare and common NMDetective-AI score distributions."""
+    owns_figure = container is None
+    figure = plt.figure(figsize=(14, 4.5)) if owns_figure else container
+    axes = figure.subplots(1, 2)
+    panel_titles = (
+        "Rare-variant NMDetective-AI score distribution",
+        "Common-variant NMDetective-AI score distribution",
+    )
+    for panel_label, panel_title, axis, frequency in zip(
+        panel_labels, panel_titles, axes, ("Rare", "Common")
+    ):
+        _plot_cohort_distribution(
+            axis, cohort_scores, parameters, thresholds, frequency
+        )
+        axis.set_title(
+            f"{panel_label}  {panel_title}",
+            loc="left",
+            fontsize=13,
+            fontweight="bold",
+            pad=12,
+        )
+        axis.set_xlabel(
+            "NMDetective-AI prediction", fontsize=11, fontweight="bold"
+        )
+        axis.spines["top"].set_visible(False)
+        axis.spines["right"].set_visible(False)
+    if owns_figure:
+        figure.tight_layout(w_pad=2.0)
+    else:
+        figure.subplots_adjust(
+            left=0.07, right=0.98, bottom=0.18, top=0.88, wspace=0.22
+        )
+    return figure
+
+
+def plot_rule_ai_panels(
+    scores, summary, thresholds, container=None, panel_labels=("a", "b")
+):
+    """Plot AI classifications within rule-triggering and rule-evading PTCs."""
+    owns_figure = container is None
+    figure = plt.figure(figsize=(14, 4.5)) if owns_figure else container
+    axes = figure.subplots(1, 2)
     bins = np.linspace(
         scores["NMDetectiveAI_prediction"].min(),
         scores["NMDetectiveAI_prediction"].max(),
         70,
     )
     evading_threshold, triggering_threshold = thresholds
+    rule_groups = (
+        ("Rule-triggering PTCs", GROUP_ORDER[:2]),
+        ("Rule-evading PTCs", GROUP_ORDER[2:]),
+    )
 
-    for axis, group in zip(axes[2:, :].flat, GROUP_ORDER):
-        group_scores = scores.loc[
-            scores["comparison_group"] == group,
-            "NMDetectiveAI_prediction",
-        ]
-        group_summary = summary[summary["comparison_group"] == group].iloc[0]
-        axis.hist(
-            group_scores,
-            bins=bins,
-            density=True,
-            color=GROUP_COLORS[group],
-            alpha=0.75,
-            edgecolor="none",
-        )
+    for panel_label, axis, (title, groups) in zip(
+        panel_labels, axes, rule_groups
+    ):
+        annotation_lines = []
+        for group in groups:
+            group_scores = scores.loc[
+                scores["comparison_group"] == group,
+                "NMDetectiveAI_prediction",
+            ]
+            group_summary = summary[summary["comparison_group"] == group].iloc[0]
+            ai_label = group.rsplit("AI ", 1)[-1]
+            axis.hist(
+                group_scores,
+                bins=bins,
+                density=True,
+                color=GROUP_COLORS[group],
+                alpha=0.55,
+                edgecolor="none",
+                label=f"AI {ai_label}",
+            )
+            annotation_lines.append(
+                f"AI {ai_label}: n={int(group_summary['count']):,}, "
+                f"median={group_summary['median_score']:.2f}"
+            )
         axis.axvline(evading_threshold, color=EVADING_2_TRIGGERING_COLOUR_GRAD[0], linestyle="--", linewidth=1.5)
         axis.axvline(triggering_threshold, color=EVADING_2_TRIGGERING_COLOUR_GRAD[4], linestyle="--", linewidth=1.5)
-        axis.set_title(group.replace(" / ", "\n"), fontsize=13, fontweight="bold")
+        axis.set_title(
+            f"{panel_label}  {title}",
+            loc="left",
+            fontsize=13,
+            fontweight="bold",
+        )
         axis.text(
             0.97,
             0.92,
-            f"n={int(group_summary['count']):,}\nmedian={group_summary['median_score']:.2f}",
+            "\n".join(annotation_lines),
             transform=axis.transAxes,
             ha="right",
             va="top",
-            fontsize=10,
+            fontsize=9,
         )
+        axis.legend(frameon=True, fontsize=9, loc="upper left")
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
         axis.tick_params(labelsize=10)
 
-    for axis in axes[2:, 0]:
-        axis.set_ylabel("Density", fontsize=11, fontweight="bold")
-    for axis in (axes[0, 0], axes[1, 0], *axes[-1, :]):
+    axes[0].set_ylabel("Density", fontsize=11, fontweight="bold")
+    for axis in axes:
         axis.set_xlabel("NMDetective-AI prediction", fontsize=11, fontweight="bold")
-    for panel_label, axis in zip(panel_labels, axes.flat):
-        axis.text(
-            -0.10,
-            1.06,
-            panel_label,
-            transform=axis.transAxes,
-            fontsize=15,
-            fontweight="bold",
-            va="top",
-        )
-        axis.spines["top"].set_visible(False)
-        axis.spines["right"].set_visible(False)
+    if owns_figure:
+        figure.tight_layout(w_pad=2.0)
+    else:
+        figure.subplots_adjust(left=0.07, right=0.98, bottom=0.18, top=0.88, wspace=0.22)
+    return figure
 
-    fig.suptitle(
-        "gnomAD PTC score distributions and positional-rule concordance",
-        fontsize=17,
-        fontweight="bold",
-        y=0.995,
+
+def _save_rule_ai_source_data(scores, summary, thresholds, source_data_path):
+    """Save only the data required to redraw the two supplementary panels."""
+    parameters = pd.DataFrame(
+        {"lower_boundary": [thresholds[0], thresholds[1]]}
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.985), h_pad=2.2, w_pad=2.0)
-    return fig
+    with pd.ExcelWriter(source_data_path, engine="openpyxl") as writer:
+        scores[["comparison_group", "NMDetectiveAI_prediction"]].to_excel(
+            writer, sheet_name="Variant_Scores", index=False
+        )
+        summary[["comparison_group", "count", "median_score"]].to_excel(
+            writer, sheet_name="Group_Summary", index=False
+        )
+        parameters.to_excel(writer, sheet_name="Thresholds", index=False)
+
+
+def _load_rule_ai_source_data(source_data_path):
+    """Load the plotting-only supplementary source workbook."""
+    scores = pd.read_excel(source_data_path, sheet_name="Variant_Scores")
+    summary = pd.read_excel(source_data_path, sheet_name="Group_Summary")
+    workbook = pd.ExcelFile(source_data_path)
+    threshold_sheet = (
+        "Thresholds" if "Thresholds" in workbook.sheet_names else "GMM_Parameters"
+    )
+    parameters = pd.read_excel(source_data_path, sheet_name=threshold_sheet)
+    thresholds = tuple(parameters["lower_boundary"].dropna().tolist())
+    return scores, summary, thresholds
 
 
 def main(
@@ -484,26 +597,28 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = True,
 ):
-    """Generate FigS16 rule/AI agreement score distributions."""
+    """Generate the supplementary rule/AI agreement score distributions."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
         source_data_ext=".xlsx",
     )
-    cohort_scores, scores, summary, thresholds = process_data(paths.source_data, regenerate)
-    parameters = pd.read_excel(paths.source_data, sheet_name="GMM_Parameters")
-    figure = plot_from_table(
-        cohort_scores,
-        scores,
-        summary,
-        parameters,
-        thresholds,
-    )
+    if paths.source_data.exists() and not regenerate:
+        scores, summary, thresholds = _load_rule_ai_source_data(paths.source_data)
+        if "Thresholds" not in pd.ExcelFile(paths.source_data).sheet_names:
+            _save_rule_ai_source_data(scores, summary, thresholds, paths.source_data)
+    else:
+        _, scores, summary, thresholds = process_data(
+            source_data_path=None,
+            regenerate=True,
+        )
+        _save_rule_ai_source_data(scores, summary, thresholds, paths.source_data)
+    figure = plot_rule_ai_panels(scores, summary, thresholds)
     figure.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
     figure.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(figure)
-    logger.success("FigS16 rule/AI disagreement distributions complete")
+    logger.success(f"Rule/AI disagreement distributions saved to {paths.figure_png}")
 
 
 if __name__ == "__main__":

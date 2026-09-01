@@ -44,11 +44,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, container=None, panel_label=None):
     """Plot raw long-exon RNA levels by exon length and stop codon type."""
-    figure, axes = plt.subplots(3, 3, figsize=FIGURE_SIZE, squeeze=False)
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = figure.subplots(3, 3, squeeze=False)
 
-    for axis, exon_length in zip(axes.ravel(), EXON_LENGTHS):
+    for index, (axis, exon_length) in enumerate(zip(axes.ravel(), EXON_LENGTHS)):
         exon_data = data[data["exon_length"] == exon_length]
         for stop_type, color in STOP_COLORS.items():
             values = exon_data[exon_data["stop_type"] == stop_type].dropna(
@@ -89,13 +91,16 @@ def plot_from_table(data):
             linestyle=(0, (2, 2)),
             linewidth=1,
         )
-        axis.set_title(exon_length, fontsize=10, pad=2)
-        axis.tick_params(labelsize=8)
+        title = f"{exon_length.replace('bps', ' bp')} exon"
+        if index == 0 and panel_label:
+            title = f"{panel_label}  {title}"
+        axis.set_title(title, fontsize=13, pad=3, loc="left", fontweight="bold")
+        axis.tick_params(labelsize=10)
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
 
-    figure.supylabel("RNA levels", fontsize=14, x=0.02)
-    figure.supxlabel("PTC position from 5' to 3' (codons)", fontsize=14, y=0.02)
+    figure.supylabel("RNA levels", fontsize=17, x=0.02)
+    figure.supxlabel("PTC position from 5' to 3' (codons)", fontsize=17, y=0.02)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     figure.legend(
         handles,
@@ -107,8 +112,16 @@ def plot_from_table(data):
         frameon=False,
         handlelength=1,
         columnspacing=0.7,
+        fontsize=12,
+        title_fontsize=13,
     )
-    figure.tight_layout(rect=(0.04, 0.04, 1, 0.94), h_pad=1.1, w_pad=0.8)
+    if owns_figure:
+        figure.tight_layout(rect=(0.04, 0.04, 1, 0.94), h_pad=1.1, w_pad=0.8)
+    else:
+        figure.subplots_adjust(
+            left=0.07, right=0.98, bottom=0.08, top=0.9,
+            hspace=0.35, wspace=0.25,
+        )
     return figure
 
 

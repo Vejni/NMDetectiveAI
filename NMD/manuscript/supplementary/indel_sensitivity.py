@@ -136,17 +136,19 @@ def load_source_data(source_path):
     return sheets["indel_class_metrics"], sheets["frame_metrics"], sheets["artificial_indels"]
 
 
-def plot_from_table(metrics, frame_metrics, artificial):
-    """Plot performance by indel class, frameshift phase, and artificial indels."""
+def plot_on_axes(metrics, frame_metrics, artificial, axes, panel_labels=None):
+    """Plot indel sensitivity results on three existing axes."""
     sns.set_theme(style="whitegrid", context="notebook")
-    figure, axes = plt.subplots(1, 3, figsize=FIGURE_SIZE)
+    titles = ["Held-out somatic PTCs", "Frameshift reading frame", "Artificial in-frame indels"]
+    if panel_labels is not None:
+        titles = [f"{label}  {title}" for label, title in zip(panel_labels, titles)]
     sns.barplot(data=metrics, x="subset", y="spearman", color="#2f7f73", ax=axes[0])
-    axes[0].set_title("Held-out somatic PTCs")
+    axes[0].set_title(titles[0], loc="left", fontweight="bold")
     axes[0].set_ylabel(r"Spearman $\rho$")
     axes[0].set_xlabel("")
     axes[0].tick_params(axis="x", rotation=25)
     sns.barplot(data=frame_metrics, x="subset", y="spearman", color="#6273a8", ax=axes[1])
-    axes[1].set_title("Frameshift reading frame")
+    axes[1].set_title(titles[1], loc="left", fontweight="bold")
     axes[1].set_ylabel(r"Spearman $\rho$")
     axes[1].set_xlabel("")
     axes[1].set_ylim(0, 0.85)
@@ -154,10 +156,16 @@ def plot_from_table(metrics, frame_metrics, artificial):
         axes[1].annotate(f"$\\rho$={row.spearman:.3f}\nn={row.n}", (patch.get_x() + patch.get_width() / 2, patch.get_height()), ha="center", va="bottom", fontsize=8, xytext=(0, 4), textcoords="offset points")
     sns.boxplot(data=artificial, x="construct", y="prediction", color="#d06b3c", ax=axes[2])
     sns.stripplot(data=artificial, x="construct", y="prediction", color="#202a44", size=3, ax=axes[2])
-    axes[2].set_title("Artificial in-frame indels")
-    axes[2].set_ylabel("NMDetective-AI_fin prediction")
+    axes[2].set_title(titles[2], loc="left", fontweight="bold")
+    axes[2].set_ylabel("NMDetective-AI prediction")
     axes[2].set_xlabel("")
     axes[2].tick_params(axis="x", rotation=25)
+
+
+def plot_from_table(metrics, frame_metrics, artificial):
+    """Plot performance by indel class, frameshift phase, and artificial indels."""
+    figure, axes = plt.subplots(1, 3, figsize=FIGURE_SIZE)
+    plot_on_axes(metrics, frame_metrics, artificial, axes)
     figure.tight_layout()
     return figure
 

@@ -49,11 +49,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, container=None, panel_label=None, show_legend=True):
     """Plot RNA levels across exon-length libraries for fixed PTC positions."""
-    figure, axes = plt.subplots(2, 6, figsize=FIGURE_SIZE, squeeze=False)
+    owns_figure = container is None
+    figure = plt.figure(figsize=FIGURE_SIZE) if owns_figure else container
+    axes = figure.subplots(2, 6, squeeze=False)
 
-    for axis, ptc_position in zip(axes.ravel(), PTC_POSITIONS):
+    for index, (axis, ptc_position) in enumerate(zip(axes.ravel(), PTC_POSITIONS)):
         panel_data = data[data["PTC"] == ptc_position]
         for stop_type, color in STOP_COLORS.items():
             values = panel_data[panel_data["stop_type"] == stop_type].dropna(
@@ -87,25 +89,38 @@ def plot_from_table(data):
                     zorder=3,
                 )
 
-        axis.set_title(f"PTC {ptc_position}", fontsize=9, pad=2)
+        title = f"PTC position {ptc_position}"
+        if index == 0 and panel_label:
+            title = f"{panel_label}  {title}"
+        axis.set_title(title, fontsize=12, pad=3, loc="left", fontweight="bold")
         axis.set_xticks(sorted(panel_data["exon_length_index"].unique()))
-        axis.tick_params(labelsize=8)
+        axis.tick_params(labelsize=10)
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
 
-    figure.supylabel("RNA levels", fontsize=14, x=0.02)
-    figure.supxlabel("Exon length library", fontsize=14, y=0.03)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    figure.legend(
-        handles,
-        labels,
-        title="Stop type",
-        loc="center left",
-        bbox_to_anchor=(0.98, 0.5),
-        frameon=False,
-        handlelength=1,
-    )
-    figure.tight_layout(rect=(0.04, 0.07, 0.94, 1), h_pad=1.1, w_pad=0.8)
+    figure.supylabel("RNA levels", fontsize=17, x=0.02)
+    figure.supxlabel("Exon length library", fontsize=17, y=0.03)
+    if show_legend:
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        figure.legend(
+            handles,
+            labels,
+            title="Stop type",
+            loc="center left",
+            bbox_to_anchor=(0.98, 0.5),
+            frameon=False,
+            handlelength=1,
+            fontsize=12,
+            title_fontsize=13,
+        )
+    if owns_figure:
+        figure.tight_layout(rect=(0.04, 0.07, 0.94, 1), h_pad=1.1, w_pad=0.8)
+    else:
+        figure.subplots_adjust(
+            left=0.06, right=0.98 if not show_legend else 0.93,
+            bottom=0.12, top=0.9,
+            hspace=0.35, wspace=0.35,
+        )
     return figure
 
 

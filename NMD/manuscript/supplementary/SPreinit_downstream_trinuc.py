@@ -35,9 +35,13 @@ def load_source_data(source_path):
     return pd.read_csv(source_path)
 
 
-def plot_from_table(data):
+def plot_from_table(data, axis=None, title=None):
     """Plot observed-minus-predicted RNA levels by downstream trinucleotide."""
-    figure, axis = plt.subplots(figsize=(8, 4))
+    owns_figure = axis is None
+    if owns_figure:
+        figure, axis = plt.subplots(figsize=(8, 4))
+    else:
+        figure = axis.figure
     trinucleotides = sorted(data["nt1to3_downPTC"].unique())
     values = [
         data.loc[data["nt1to3_downPTC"] == trinucleotide, "residual"]
@@ -50,10 +54,13 @@ def plot_from_table(data):
     axis.set_xticklabels(trinucleotides, rotation=90, fontsize=7)
     axis.set_xlabel("Three nucleotides downstream of the PTC", fontsize=12)
     axis.set_ylabel("Observed - predicted", fontsize=12)
+    if title:
+        axis.set_title(title, fontsize=12, fontweight="bold")
     axis.tick_params(axis="y", labelsize=10)
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
-    figure.tight_layout()
+    if owns_figure:
+        figure.tight_layout()
     return figure
 
 
