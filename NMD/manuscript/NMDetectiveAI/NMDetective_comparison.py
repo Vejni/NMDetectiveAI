@@ -414,8 +414,16 @@ def plot_from_table(results_df):
     ] + [
         Line2D([], [], color="black", marker="o", linestyle="None", label="Spearman ρ"),
         Line2D([], [], color="black", marker="^", linestyle="None", label="R²"),
+        Line2D(
+            [],
+            [],
+            color="#e41a1c",
+            marker="o",
+            linestyle="None",
+            label="Final chr. split (chr1+chr17)",
+        ),
     ]
-    ax.legend(handles=legend_elements, fontsize=14, frameon=True, loc='upper center', bbox_to_anchor=(0.5, -0.10), ncol=2)
+    ax.legend(handles=legend_elements, fontsize=14, frameon=True, loc='upper center', bbox_to_anchor=(0.5, -0.10), ncol=3)
 
     ax.yaxis.grid(True, alpha=0.3, linestyle='--')
     ax.set_axisbelow(True)

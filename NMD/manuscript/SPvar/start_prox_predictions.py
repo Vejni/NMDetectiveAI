@@ -68,7 +68,7 @@ USE_DMS_SEQUENCES = False  # If True, use DMS SP sequences for AI predictions; i
 # Colors (using config COLOURS scheme)
 MODEL_AI_COLOR = COLOURS[6]  # '#022778' - dark blue
 MODEL_A_COLOR = COLOURS[0]   # '#fb731d' - orange
-MODEL_B_COLOR = COLOURS[5]   # '#2778ff' - blue
+MODEL_B_COLOR = '#ff9e9d'    # Match Fig1c NMDetective-B color
 DMS_COLOR = COLOURS[1]       # '#ff9e9d' - pink/red
 DMS_SMOOTH_COLOR = COLOURS[3]  # '#ffdfcb' - light pink
 

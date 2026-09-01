@@ -53,7 +53,7 @@ MODEL_PATH = MODELS_DIR / "NMDetectiveAI_fin.pt"
 MIN_PTC_COUNT = 3  # Minimum number of observations for a PTC to be included
 COMMON_DRIVER_CATEGORY = "common mutational cancer driver"
 VAL_ONLY = False  # If True, only use validation chromosomes for analysis
-PLOT_TITLE = f"Recurrent PTCs (n≥{MIN_PTC_COUNT}) in common cancer drivers"
+PLOT_TITLE = f"Recurrent PTCs (n≥{MIN_PTC_COUNT})\nin common cancer driver genes"
 PLOT_TITLE_FONTSIZE = 18
 
 # Analysis parameters
@@ -342,7 +342,11 @@ def plot_from_table(df_plot):
     # Get observations and predictions
     observations = df_plot[obs_col].values
     pred_nmdetective_b = df_plot['pred_nmdetective_b'].values
-    pred_nmdetective_a = df_plot['pred_nmdetective_a'].values
+    pred_nmdetective_a = (
+        df_plot['pred_nmdetective_a'].values
+        if INCLUDE_NMDETECTIVE_A and 'pred_nmdetective_a' in df_plot.columns
+        else None
+    )
     pred_nmdetective_ai = df_plot['pred_nmdetective_ai'].values
     
     # Identify which points to annotate with error bars
@@ -447,7 +451,7 @@ def plot_from_table(df_plot):
         alpha=ALPHA['nmdetective_b'],
         s=MARKER_SIZE['nmdetective_b'],
         marker='s',
-        label=f'NMDetective-B (refit to training data; ρ={rho_b:.3f}, R²={r2_b:.3f})',
+        label=f'NMDetective-B (refit; ρ={rho_b:.3f}, R²={r2_b:.3f})',
         zorder=2
     )
     
@@ -474,6 +478,7 @@ def plot_from_table(df_plot):
         np.min([ax.get_xlim(), ax.get_ylim()]),
         np.max([ax.get_xlim(), ax.get_ylim()]),
     ]
+    lims[1] += 0.15
     ax.plot(lims, lims, 'k--', alpha=0.5, zorder=1, linewidth=1, label='Perfect Prediction')
     ax.set_xlim(lims)
     ax.set_ylim(lims)
@@ -484,7 +489,8 @@ def plot_from_table(df_plot):
         obs_val = observations[idx]
         pred_val = pred_nmdetective_ai[idx]
         # Prefer PTC_stop_codon_type if available (should be single-letter AA code)
-        label = make_annotation(df_plot.iloc[idx])
+        row = df_plot.iloc[idx]
+        label = row['annotation'] if 'annotation' in df_plot.columns else make_annotation(row)
         # Annotate at NMDetectiveAI prediction point
         ax.annotate(
             label,
@@ -503,7 +509,8 @@ def plot_from_table(df_plot):
     ax.set_ylabel(f'{y_label}', fontsize=12, fontweight='bold')
     
     ax.legend(
-        loc='best',
+        loc='upper center',
+        bbox_to_anchor=(0.35, 1.0),
         frameon=True,
         framealpha=0.9,
         fontsize=10

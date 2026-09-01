@@ -637,7 +637,7 @@ def plot_barplot(stats: pd.DataFrame, genes_to_plot: list,
     labels = [f"{r['gene_symbol']} (#PTCs={int(r['n_variants'])})"
               for _, r in plot_data.iterrows()]
     ax.set_yticklabels(labels, fontsize=14)
-    ax.set_xlabel('ln(odds ratio) (NMD triggering vs NMD evading)', fontsize=16, fontweight='bold')
+    ax.set_xlabel('ln(odds ratio of NMD triggering vs NMD evading)\nnegative ln(OR) = NMD exacerbates disease phenotype\npositive ln(OR) = NMD mitigates disease phenotype', fontsize=16, fontweight='bold')
     ax.set_ylabel('Gene', fontsize=16, fontweight='bold')
     ax.tick_params(axis='x', labelsize=13)
     ax.spines['top'].set_visible(False)

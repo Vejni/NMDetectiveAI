@@ -23,7 +23,7 @@ SCRIPT_NAME = "context_hexamers"
 HEXAMERS_CSV = RAW_DATA_DIR / "DMS" / "hexamers.csv"
 
 # ── Visual ────────────────────────────────────────────────────────────────────
-FIGURE_SIZE = (9, 3.5)
+FIGURE_SIZE = (9, 2.5)
 DPI = 300
 FONT_SIZE = 16
 TICK_SIZE = 13
@@ -90,6 +90,13 @@ def plot_hexamers(data: pd.DataFrame):
     n = len(hexamers)
 
     fig, axes = plt.subplots(1, n, figsize=FIGURE_SIZE)
+    fig.subplots_adjust(top=0.78)
+    fig.suptitle(
+        "Hexamer context effects on RNA levels",
+        fontsize=FONT_SIZE,
+        fontweight="bold",
+        y=0.98,
+    )
     if n == 1:
         axes = [axes]
 
@@ -128,20 +135,20 @@ def plot_hexamers(data: pd.DataFrame):
         ax.set_yticks(np.arange(n_rows) + 0.5)
         ax.set_yticklabels(list(reversed(MUTATIONS_ORDER)), fontsize=TICK_SIZE)
 
-        ax.set_title(f"Hexamer {hexamer}", fontsize=FONT_SIZE, fontweight="bold", pad=10)
+        ax.set_title(f"Hexamer {hexamer}", fontsize=TICK_SIZE, pad=10)
         ax.tick_params(length=0)
         for spine in ax.spines.values():
             spine.set_visible(False)
 
     # Shared y-axis label on leftmost subplot
-    axes[0].set_ylabel("Mutation", fontsize=FONT_SIZE)
+    axes[0].set_ylabel("Mutation", fontsize=TICK_SIZE)
 
     # Shared colorbar
     sm = ScalarMappable(norm=norm, cmap=cmap)
     sm.set_array([])
-    cbar = fig.colorbar(sm, ax=axes, location="top", shrink=0.45, pad=0.15, aspect=25)
-    cbar.set_label("RNA levels", fontsize=LEGEND_TITLE_SIZE)
-    cbar.ax.tick_params(labelsize=LEGEND_TEXT_SIZE)
+    cbar = fig.colorbar(sm, ax=axes, location="right", shrink=0.8, pad=0.04, aspect=25)
+    cbar.set_label("RNA levels", fontsize=TICK_SIZE)
+    cbar.ax.tick_params(labelsize=TICK_SIZE)
 
     return fig
 

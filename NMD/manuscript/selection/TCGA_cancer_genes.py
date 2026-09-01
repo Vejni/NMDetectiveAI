@@ -347,7 +347,7 @@ def plot_barplot(stats: pd.DataFrame, genes_to_plot: list):
             tick.set_fontstyle('italic')
 
     ax.set_xlabel('')
-    ax.set_ylabel('log OR NMD \n (triggering / evading)', fontsize=16, fontweight='bold')
+    ax.set_ylabel('ln(OR triggering / evading)', fontsize=15, fontweight='bold')
     ax.tick_params(axis='y', labelsize=14)
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)

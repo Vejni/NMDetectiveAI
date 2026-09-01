@@ -161,7 +161,7 @@ def plot_upstream_codon(data: pd.DataFrame):
     ax.set_ylim(Y_LIM)
     ax.set_xlim(-0.5, len(ordered_codons) - 0.5)
     ax.set_xlabel("Codon upstream of the PTC", fontsize=11, fontweight="bold")
-    ax.set_ylabel("Observed − Predicted\n(RNA levels)", fontsize=11, fontweight="bold")
+    ax.set_ylabel("Observed − Predicted (RNA levels)", fontsize=11, fontweight="bold")
     ax.tick_params(axis="y", labelsize=10)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
