@@ -24,7 +24,7 @@ from NMD.modeling.evaluation import load_ptc_model, predict_on_dataset
 from NMD.modeling.features import load_data
 
 
-OUTPUT_FIGURE = PROJ_ROOT / "manuscript/figures/review_figs/chrx_holdout_preservation.png"
+OUTPUT_FIGURE = PROJ_ROOT / "manuscript/reviews/chrx_holdout_preservation.png"
 OUTPUT_TABLE = OUTPUT_FIGURE.with_suffix(".csv")
 LABEL_COL = "NMDeff_Norm"
 CHECKPOINTS = {

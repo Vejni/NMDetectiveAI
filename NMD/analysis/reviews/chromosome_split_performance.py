@@ -10,7 +10,7 @@ import seaborn as sns
 from NMD.config import PROJ_ROOT
 
 
-OUTPUT_PATH = PROJ_ROOT / "manuscript/figures/review_figs/chromosome_split_performance.png"
+OUTPUT_PATH = PROJ_ROOT / "manuscript/reviews/chromosome_split_performance.png"
 CV_METRICS_PATH = (
     PROJ_ROOT
     / "out/PTC/sensitivity_phase1/CV5fold_phase1_somatic_5fold_normalize/all_folds_stratified_metrics.csv"

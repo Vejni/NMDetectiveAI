@@ -23,7 +23,7 @@ from NMD.modeling.features import load_data
 from NMD.utils import collate_fn
 
 
-OUTPUT_PATH = PROJ_ROOT / "manuscript/figures/review_figs/filters_metrics.png"
+OUTPUT_PATH = PROJ_ROOT / "manuscript/reviews/filters_metrics.png"
 TRAJECTORY_METRICS = PROJ_ROOT / "reviews/sensitivity/phase2_to_purity_source_metrics.csv"
 DMS_PE_DIR = PROCESSED_DATA_DIR / "DMS_PE"
 FINAL_CHECKPOINT = (

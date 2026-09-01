@@ -8,7 +8,7 @@ import seaborn as sns
 from NMD.config import PROJ_ROOT
 
 
-OUTPUT_PATH = PROJ_ROOT / "manuscript/figures/review_figs/regression_metrics.png"
+OUTPUT_PATH = PROJ_ROOT / "manuscript/reviews/regression_metrics.png"
 SOURCE_METRICS_PATH = (
     PROJ_ROOT / "reviews/sensitivity/regression/phase3_regression_source_metrics.csv"
 )
