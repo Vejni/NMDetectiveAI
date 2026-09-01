@@ -7,8 +7,8 @@ import pandas as pd
 from scipy.optimize import minimize
 
 
-class NMDShapeTreeRegressor:
-    """Fit smooth within-leaf predictors in an NMDetective-B-style hierarchy."""
+class NMDetectiveBPlus:
+    """Fit smooth within-leaf predictors in an NMDetective-B hierarchy."""
 
     _REQUIRED_COLUMNS = (
         "InLastExon",
@@ -25,12 +25,26 @@ class NMDShapeTreeRegressor:
         long_exon_threshold_nt: float = 407.0,
         ejc_threshold_nt: float = 100.0,
         ridge_penalty: float = 1.0,
+        use_last_exon: bool = True,
+        use_start: bool = True,
+        use_long_exon: bool = True,
+        use_ejc: bool = True,
+        smooth_start: bool = True,
+        smooth_long_exon: bool = True,
+        smooth_ejc: bool = True,
     ) -> None:
         """Initialize the fixed tree structure and routing thresholds."""
         self.start_threshold_nt = start_threshold_nt
         self.long_exon_threshold_nt = long_exon_threshold_nt
         self.ejc_threshold_nt = ejc_threshold_nt
         self.ridge_penalty = ridge_penalty
+        self.use_last_exon = use_last_exon
+        self.use_start = use_start
+        self.use_long_exon = use_long_exon
+        self.use_ejc = use_ejc
+        self.smooth_start = smooth_start
+        self.smooth_long_exon = smooth_long_exon
+        self.smooth_ejc = smooth_ejc
         self.leaf_means_: Dict[str, float] = {}
         self.start_parameters_: Dict[str, float] = {}
         self.ejc_parameters_: Dict[str, float] = {}
@@ -47,7 +61,7 @@ class NMDShapeTreeRegressor:
         """Validate columns required for routing and within-leaf prediction."""
         missing = [column for column in self._REQUIRED_COLUMNS if column not in table]
         if missing:
-            raise ValueError(f"NMD-shape tree input is missing columns: {missing}")
+            raise ValueError(f"NMDetective-B+ input is missing columns: {missing}")
 
     def _route(self, table: pd.DataFrame) -> pd.Series:
         """Assign each observation to exactly one hierarchical leaf."""
@@ -72,19 +86,23 @@ class NMDShapeTreeRegressor:
             [distance_to_start, exon_length, distance_to_junction, downstream_junctions],
             axis=1,
         ).isna().any().any():
-            raise ValueError("NMD-shape tree routing features contain missing values")
+            raise ValueError("NMDetective-B+ routing features contain missing values")
 
         leaf = pd.Series("baseline_mean", index=table.index, dtype="object")
-        leaf.loc[last_exon] = "last_exon_mean"
-        remaining = ~last_exon
-        start = remaining & distance_to_start.le(self.start_threshold_nt)
+        if self.use_last_exon:
+            leaf.loc[last_exon] = "last_exon_mean"
+        remaining = ~last_exon if self.use_last_exon else pd.Series(True, index=table.index)
+        start = remaining & self.use_start & distance_to_start.le(self.start_threshold_nt)
         leaf.loc[start] = "start_sigmoid"
         remaining &= ~start
-        long_exon = remaining & exon_length.gt(self.long_exon_threshold_nt)
+        long_exon = remaining & self.use_long_exon & exon_length.gt(
+            self.long_exon_threshold_nt
+        )
         leaf.loc[long_exon] = "long_exon_surface"
         remaining &= ~long_exon
         ejc = (
             remaining
+            & self.use_ejc
             & downstream_junctions.gt(0)
             & distance_to_junction.le(self.ejc_threshold_nt)
         )
@@ -171,20 +189,23 @@ class NMDShapeTreeRegressor:
         self,
         table: pd.DataFrame,
         label_col: str = "NMDeff_Norm",
-    ) -> "NMDShapeTreeRegressor":
+    ) -> "NMDetectiveBPlus":
         """Fit leaf means, sigmoid geometry, and the long-exon surface."""
         self._validate(table)
         target = pd.to_numeric(table[label_col], errors="coerce")
         if target.isna().any():
-            raise ValueError(f"NMD-shape tree target {label_col} contains missing values")
+            raise ValueError(f"NMDetective-B+ target {label_col} contains missing values")
         leaves = self._route(table)
         self.training_leaf_counts_ = leaves.value_counts().to_dict()
 
-        for leaf_name in ("last_exon_mean", "baseline_mean"):
-            self.leaf_means_[leaf_name] = float(target.loc[leaves.eq(leaf_name)].mean())
+        for leaf_name in leaves.unique():
+            self.leaf_means_[leaf_name] = float(
+                target.loc[leaves.eq(leaf_name)].mean()
+            )
 
         start_mask = leaves.eq("start_sigmoid")
-        self.start_parameters_ = self._fit_profile_curve(
+        if self.smooth_start and start_mask.any():
+            self.start_parameters_ = self._fit_profile_curve(
             pd.to_numeric(
                 table.loc[start_mask, "gencode_v26_distance_from_translation_start_nt"]
             ).to_numpy(dtype=float),
@@ -195,22 +216,24 @@ class NMDShapeTreeRegressor:
         )
 
         long_mask = leaves.eq("long_exon_surface")
-        long_design = self._long_exon_design(table.loc[long_mask])
-        penalty = np.eye(long_design.shape[1]) * self.ridge_penalty
-        penalty[0, 0] = 0.0
-        coefficients = np.linalg.solve(
-            long_design.T @ long_design + penalty,
-            long_design.T @ target.loc[long_mask].to_numpy(dtype=float),
-        )
-        self.long_exon_coefficients_ = dict(
-            zip(
-                ("intercept", "log_excess_length", "attenuated_position"),
-                coefficients,
+        if self.smooth_long_exon and long_mask.any():
+            long_design = self._long_exon_design(table.loc[long_mask])
+            penalty = np.eye(long_design.shape[1]) * self.ridge_penalty
+            penalty[0, 0] = 0.0
+            coefficients = np.linalg.solve(
+                long_design.T @ long_design + penalty,
+                long_design.T @ target.loc[long_mask].to_numpy(dtype=float),
             )
-        )
+            self.long_exon_coefficients_ = dict(
+                zip(
+                    ("intercept", "log_excess_length", "attenuated_position"),
+                    coefficients,
+                )
+            )
 
         ejc_mask = leaves.eq("ejc_sigmoid")
-        self.ejc_parameters_ = self._fit_profile_curve(
+        if self.smooth_ejc and ejc_mask.any():
+            self.ejc_parameters_ = self._fit_profile_curve(
             pd.to_numeric(
                 table.loc[
                     ejc_mask,
@@ -228,53 +251,58 @@ class NMDShapeTreeRegressor:
     def predict_components(self, table: pd.DataFrame) -> pd.DataFrame:
         """Return prediction and hierarchical leaf assignment for each observation."""
         if not self.is_fitted_:
-            raise ValueError("Fit NMDShapeTreeRegressor before predicting")
+            raise ValueError("Fit NMDetectiveBPlus before predicting")
         self._validate(table)
         leaves = self._route(table)
         prediction = np.full(len(table), np.nan)
 
-        for leaf_name in ("last_exon_mean", "baseline_mean"):
+        for leaf_name in leaves.unique():
             mask = leaves.eq(leaf_name).to_numpy()
             prediction[mask] = self.leaf_means_[leaf_name]
 
         start_mask = leaves.eq("start_sigmoid").to_numpy()
-        start_distance = pd.to_numeric(
-            table.loc[start_mask, "gencode_v26_distance_from_translation_start_nt"]
-        ).to_numpy(dtype=float)
-        prediction[start_mask] = self.start_parameters_["intercept"] + self.start_parameters_[
-            "amplitude"
-        ] * self._sigmoid(
-            (self.start_parameters_["midpoint_nt"] - start_distance)
-            / self.start_parameters_["width_nt"]
-        )
+        if self.smooth_start and start_mask.any():
+            start_distance = pd.to_numeric(
+                table.loc[start_mask, "gencode_v26_distance_from_translation_start_nt"]
+            ).to_numpy(dtype=float)
+            prediction[start_mask] = self.start_parameters_[
+                "intercept"
+            ] + self.start_parameters_["amplitude"] * self._sigmoid(
+                (self.start_parameters_["midpoint_nt"] - start_distance)
+                / self.start_parameters_["width_nt"]
+            )
 
         long_mask = leaves.eq("long_exon_surface").to_numpy()
-        long_coefficients = np.array(list(self.long_exon_coefficients_.values()))
-        prediction[long_mask] = self._long_exon_design(table.loc[long_mask]) @ long_coefficients
+        if self.smooth_long_exon and long_mask.any():
+            long_coefficients = np.array(list(self.long_exon_coefficients_.values()))
+            prediction[long_mask] = (
+                self._long_exon_design(table.loc[long_mask]) @ long_coefficients
+            )
 
         ejc_mask = leaves.eq("ejc_sigmoid").to_numpy()
-        ejc_distance = pd.to_numeric(
-            table.loc[
-                ejc_mask,
-                "gencode_v26_distance_to_final_exon_exon_junction_nt",
-            ]
-        ).to_numpy(dtype=float)
-        prediction[ejc_mask] = self.ejc_parameters_["intercept"] + self.ejc_parameters_[
-            "amplitude"
-        ] * self._sigmoid(
-            (ejc_distance - self.ejc_parameters_["midpoint_nt"])
-            / self.ejc_parameters_["width_nt"]
-        )
+        if self.smooth_ejc and ejc_mask.any():
+            ejc_distance = pd.to_numeric(
+                table.loc[
+                    ejc_mask,
+                    "gencode_v26_distance_to_final_exon_exon_junction_nt",
+                ]
+            ).to_numpy(dtype=float)
+            prediction[ejc_mask] = self.ejc_parameters_[
+                "intercept"
+            ] + self.ejc_parameters_["amplitude"] * self._sigmoid(
+                (ejc_distance - self.ejc_parameters_["midpoint_nt"])
+                / self.ejc_parameters_["width_nt"]
+            )
         if not np.isfinite(prediction).all():
-            raise ValueError("NMD-shape tree produced non-finite predictions")
+            raise ValueError("NMDetective-B+ produced non-finite predictions")
         return pd.DataFrame(
             {
-                "nmd_shape_tree_leaf": leaves.to_numpy(),
-                "nmd_shape_tree_prediction": prediction,
+                "nmdetective_b_plus_leaf": leaves.to_numpy(),
+                "nmdetective_b_plus_prediction": prediction,
             },
             index=table.index,
         )
 
     def predict(self, table: pd.DataFrame) -> np.ndarray:
         """Predict normalized NMD efficiency."""
-        return self.predict_components(table)["nmd_shape_tree_prediction"].to_numpy()
+        return self.predict_components(table)["nmdetective_b_plus_prediction"].to_numpy()

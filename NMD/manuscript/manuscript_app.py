@@ -94,7 +94,7 @@ from NMD.manuscript.supplementary import (
     expression_nmd_efficiency,
     splicing_confounding,
     indel_sensitivity,
-    nmd_shape_summary,
+    nmdetective_b_plus_summary,
 )
 
 from NMD.manuscript.output import get_paths
@@ -214,7 +214,7 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
         ("", gnomad_inheritance_analysis, ".xlsx"),
     ],
     "FigS18": [
-        ("", nmd_shape_summary, ".xlsx"),
+        ("", nmdetective_b_plus_summary, ".xlsx"),
     ],
 }
 

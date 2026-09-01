@@ -9,14 +9,14 @@ This module provides three model implementations:
 
 from .NMDetectiveA import NMDetectiveA
 from .NMDetectiveB import NMDetectiveB
+from .NMDetectiveBPlus import NMDetectiveBPlus
 from .NMDetectiveAI import NMDetectiveAI
-from .NMDShape import NMDShapeRegressor
 from .PublishedNMDetectiveA import lookup_published_nmdetective_a
 
 __all__ = [
     "NMDetectiveA",
     "NMDetectiveB",
+    "NMDetectiveBPlus",
     "NMDetectiveAI",
-    "NMDShapeRegressor",
     "lookup_published_nmdetective_a",
 ]
