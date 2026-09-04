@@ -1,13 +1,12 @@
-"""Generate genome-wide NMD predictions as BED and bigWig for MANE Select transcripts.
+"""Generate genome-wide NMD predictions as BED, bedGraph, and bigWig tracks.
 
-For each MANE Select transcript, NMD efficiency is predicted at every codon
-position with all three stop codons (TAG, TAA, TGA).  The mean prediction
-across stop codons is assigned to every nucleotide in that codon, producing
-full CDS coverage.  Output is a bedGraph-derived bigWig and a matching BED.
+NMDetective-AI scores sequence-specific stop-gain variants, whereas
+NMDetective-B+ scores the corresponding transcript geometry. Variant-level
+predictions are written to BED. Predictions sharing a genomic nucleotide are
+averaged for the bedGraph and bigWig signal tracks.
 """
 
-from time import sleep
-
+import json
 import numpy as np
 import pandas as pd
 import subprocess
@@ -23,7 +22,8 @@ from loguru import logger
 from genome_kit import Genome
 
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
-from NMD.config import MODELS_DIR, GENCODE_VERSION, PROJ_ROOT, TABLES_DIR
+from NMD.modeling.models.NMDetectiveBPlus import NMDetectiveBPlus
+from NMD.config import MODELS_DIR, GENCODE_VERSION, OUT_DIR, TABLES_DIR
 from NMD.data.transcripts import (
     create_six_track_encoding,
     load_mane_select_transcript_ids,
@@ -37,6 +37,12 @@ app = typer.Typer()
 
 # ── UCSC tool paths (may live outside the active conda env) ──────────────────
 _BEDGRAPH_TO_BIGWIG = shutil.which("bedGraphToBigWig") or "/home/mveiner/anaconda3/bin/bedGraphToBigWig"
+B_PLUS_PARAMETERS = TABLES_DIR / "analysis" / "nmdetective_b_plus" / "fitted_parameters.json"
+OUTPUT_DIR = OUT_DIR / "predictions"
+MODEL_STEMS = {
+    "ai": "NMDetectiveAI_stopgain_predictions",
+    "b-plus": "NMDetectiveBPlus_stopgain_predictions",
+}
 
 # ── Stop-codon one-hot encodings ─────────────────────────────────────────────
 _STOP_OHE = {
@@ -69,6 +75,35 @@ def _setup_model(config: TrainerConfig):
         use_layer_norm=config.use_layer_norm,
     ).to(device)
     return model, device
+
+
+def _load_b_plus_model(parameters_path: Path = B_PLUS_PARAMETERS):
+    """Restore a fitted NMDetective-B+ model from its parameter artifact."""
+    if not parameters_path.exists():
+        raise FileNotFoundError(
+            f"NMDetective-B+ parameters not found at {parameters_path}. "
+            "Run `python -m NMD.analysis.fit_nmdetective_b_plus` first."
+        )
+    with open(parameters_path) as handle:
+        parameters = json.load(handle)
+
+    thresholds = parameters["routing_thresholds"]
+    model = NMDetectiveBPlus(
+        start_threshold_nt=thresholds["start_threshold_nt"],
+        long_exon_threshold_nt=thresholds["long_exon_threshold_nt"],
+        ejc_threshold_nt=thresholds["ejc_threshold_nt"],
+        ridge_penalty=parameters["ridge_penalty"],
+    )
+    model.training_leaf_counts_ = parameters["training_leaf_counts"]
+    model.leaf_means_ = parameters["leaf_means"]
+    model.start_parameters_ = parameters["start_sigmoid"]
+    model.long_exon_coefficients_ = {
+        name: parameters["long_exon_surface"][name]
+        for name in ("intercept", "log_excess_length", "attenuated_position")
+    }
+    model.ejc_parameters_ = parameters["ejc_sigmoid"]
+    model.is_fitted_ = True
+    return model
 
 
 def _predict_sequences_batched(model, sequences, device, batch_size=16):
@@ -156,7 +191,6 @@ def _process_transcript(transcript, model, device, gencode_version, batch_size):
         wt_sequence = create_six_track_encoding(tid, gencode_version=gencode_version)
     except Exception as e:
         logger.debug(f"Skipping {transcript.id}: encoding failed ({e})")
-        sleep(5)
         return []
 
     utr5_length = sum(len(u) for u in transcript.utr5s)
@@ -200,6 +234,54 @@ def _process_transcript(transcript, model, device, gencode_version, batch_size):
                 gpos = genomic_pos_map[cds_nt]
                 results.append((chrom, gpos, mean_pred))
 
+    return results
+
+
+def _build_b_plus_features(transcript, n_codons):
+    """Build fitted NMDetective-B+ geometry for each CDS codon start."""
+    utr5_length = sum(len(interval) for interval in transcript.utr5s)
+    positions = utr5_length + np.arange(n_codons) * 3
+    exon_ends = np.cumsum([len(exon) for exon in transcript.exons])
+    exon_starts = np.concatenate(([0], exon_ends[:-1]))
+    exon_indices = np.searchsorted(exon_ends, positions, side="right")
+    last_exon_start = exon_starts[-1]
+    in_last_exon = positions >= last_exon_start
+    return pd.DataFrame(
+        {
+            "InLastExon": in_last_exon,
+            "gencode_v26_distance_from_translation_start_nt": (
+                positions - utr5_length
+            ),
+            "gencode_v26_containing_transcript_exon_length_nt": (
+                exon_ends[exon_indices] - exon_starts[exon_indices]
+            ),
+            "gencode_v26_distance_to_exon_5prime_end_nt": (
+                positions - exon_starts[exon_indices]
+            ),
+            "gencode_v26_distance_to_final_exon_exon_junction_nt": np.maximum(
+                last_exon_start - positions, 0
+            ),
+            "gencode_v26_downstream_coding_junction_count": (~in_last_exon).astype(int),
+        }
+    )
+
+
+def _process_transcript_b_plus(transcript, model, _device, _gencode_version, _batch_size):
+    """Predict NMDetective-B+ at every CDS codon and expand values to nucleotides."""
+    cds_length = sum(len(cds) for cds in transcript.cdss)
+    n_codons = cds_length // 3
+    if not n_codons:
+        return []
+    predictions = model.predict(_build_b_plus_features(transcript, n_codons))
+    genomic_positions = _cds_to_genomic_positions(transcript)
+    results = []
+    for codon_index, prediction in enumerate(predictions):
+        for nucleotide_offset in range(3):
+            cds_nucleotide = codon_index * 3 + nucleotide_offset
+            if cds_nucleotide < len(genomic_positions):
+                results.append(
+                    (transcript.chrom, genomic_positions[cds_nucleotide], prediction)
+                )
     return results
 
 
@@ -256,7 +338,6 @@ def _process_transcript_snv(transcript, model, device, gencode_version, batch_si
         wt_sequence = create_six_track_encoding(tid, gencode_version=gencode_version)
     except Exception as e:
         logger.debug(f"Skipping {transcript.id}: encoding failed ({e})")
-        sleep(5)
         return []
 
     utr5_length = sum(len(u) for u in transcript.utr5s)
@@ -322,6 +403,69 @@ def _process_transcript_snv(transcript, model, device, gencode_version, batch_si
     return results
 
 
+def _process_transcript_b_plus_snv(
+    transcript, model, _device, gencode_version, _batch_size
+):
+    """Predict B+ once per codon and emit each reachable stop-gain SNV."""
+    cds_length = sum(len(cds) for cds in transcript.cdss)
+    n_codons = cds_length // 3
+    if not n_codons:
+        return []
+    transcript_id = transcript.id.split(".")[0]
+    try:
+        wild_type = create_six_track_encoding(
+            transcript_id, gencode_version=gencode_version
+        )
+    except Exception as error:
+        logger.debug(f"Skipping {transcript.id}: encoding failed ({error})")
+        return []
+
+    predictions = model.predict(_build_b_plus_features(transcript, n_codons))
+    utr5_length = sum(len(interval) for interval in transcript.utr5s)
+    genomic_positions = _cds_to_genomic_positions(transcript)
+    gene_name = transcript.gene.name or transcript_id
+    results = []
+    for codon_index, prediction in enumerate(predictions):
+        sequence_position = utr5_length + codon_index * 3
+        codon_ohe = wild_type[sequence_position : sequence_position + 3, :4]
+        if len(codon_ohe) != 3:
+            continue
+        reference_codon = "".join(
+            _INDEX_NUC[int(np.argmax(codon_ohe[position]))]
+            for position in range(3)
+        )
+        positions = genomic_positions[codon_index * 3 : codon_index * 3 + 3]
+        for stop_codon in _get_reachable_stops(codon_ohe):
+            results.append(
+                {
+                    "chrom": transcript.chrom,
+                    "positions": positions,
+                    "prediction": float(prediction),
+                    "gene_name": gene_name,
+                    "transcript_id": transcript.id,
+                    "aa_position": codon_index + 1,
+                    "ref_codon": reference_codon,
+                    "mut_codon": stop_codon,
+                    "strand": transcript.strand,
+                }
+            )
+    return results
+
+
+def _get_chrom_sizes(tmp_dir):
+    """Return local hg38 chromosome sizes, downloading them only if absent."""
+    chrom_sizes = OUTPUT_DIR / "hg38.chrom.sizes"
+    if chrom_sizes.exists():
+        return chrom_sizes
+    downloaded = tmp_dir / "hg38.chrom.sizes"
+    urllib.request.urlretrieve(
+        "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes",
+        str(downloaded),
+    )
+    shutil.copy2(downloaded, chrom_sizes)
+    return chrom_sizes
+
+
 # ── Main entry point ─────────────────────────────────────────────────────────
 
 @app.command()
@@ -329,13 +473,18 @@ def generate(
     gencode_version: str = GENCODE_VERSION,
     batch_size: int = 16,
     max_genes: int = 0,
+    model_name: str = typer.Option(
+        "ai",
+        "--model",
+        help="Prediction model: 'ai' or 'b-plus'.",
+    ),
     mode: str = typer.Option(
         "snv",
         help="'snv': predict each stop-gain SNV (faster, biologically realistic). "
              "'codon': replace entire codon with TAG/TAA/TGA and average.",
     ),
 ):
-    """Generate genome-wide NMD predictions as BED + bigWig for MANE Select transcripts.
+    """Generate genome-wide NMD predictions for MANE Select transcripts.
 
     Two prediction modes are available:
 
@@ -351,24 +500,39 @@ def generate(
         gencode_version: GENCODE annotation version (default from config).
         batch_size: Inference batch size.
         max_genes: Process at most this many genes (0 = all; useful for testing).
+        model_name: Prediction model, either 'ai' or 'b-plus'.
         mode: Prediction mode — 'snv' or 'codon'.
     """
+    if model_name not in MODEL_STEMS:
+        raise typer.BadParameter(
+            f"model must be 'ai' or 'b-plus', got '{model_name}'"
+        )
     if mode not in ("snv", "codon"):
         raise typer.BadParameter(f"mode must be 'snv' or 'codon', got '{mode}'")
 
-    process_fn = _process_transcript_snv if mode == "snv" else _process_transcript
-    logger.info(f"Prediction mode: {mode}")
-    supp_dir = PROJ_ROOT / "manuscript" / "supplementary" / "files"
-    supp_dir.mkdir(parents=True, exist_ok=True)
+    process_functions = {
+        ("ai", "snv"): _process_transcript_snv,
+        ("ai", "codon"): _process_transcript,
+        ("b-plus", "snv"): _process_transcript_b_plus_snv,
+        ("b-plus", "codon"): _process_transcript_b_plus,
+    }
+    process_fn = process_functions[(model_name, mode)]
+    logger.info(f"Prediction model: {model_name}; mode: {mode}")
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     tmp_dir = Path(tempfile.mkdtemp())
 
     try:
         # ── 1. Model ──────────────────────────────────────────────────────
-        config = TrainerConfig()
-        model, device = _setup_model(config)
-        load_model(model, MODELS_DIR / "NMDetectiveAI.pt", device=device)
-        model.eval()
-        logger.info(f"Model loaded on {device}")
+        if model_name == "ai":
+            config = TrainerConfig()
+            model, device = _setup_model(config)
+            load_model(model, MODELS_DIR / "NMDetectiveAI.pt", device=device)
+            model.eval()
+            logger.info(f"NMDetective-AI loaded on {device}")
+        else:
+            model = _load_b_plus_model()
+            device = None
+            logger.info(f"NMDetective-B+ loaded from {B_PLUS_PARAMETERS}")
 
         # ── 2. Genome ─────────────────────────────────────────────────────
         genome = Genome(gencode_version)
@@ -409,10 +573,13 @@ def generate(
                                 # BED: one row per (codon, stop type)
                                 bed_start = min(r["positions"])
                                 bed_end = max(r["positions"]) + 1
+                                bed_score = round(
+                                    np.clip(r["prediction"], 0.0, 1.0) * 1000
+                                )
                                 bed_fh.write(
                                     f"{r['chrom']}\t{bed_start}\t{bed_end}"
                                     f"\t{r['gene_name']}:{r['ref_codon']}{r['aa_position']}{r['mut_codon']}"
-                                    f"\t{int(r['prediction'] * 1000)}"
+                                    f"\t{bed_score}"
                                     f"\t{r['strand']}"
                                     f"\t{bed_start}\t{bed_end}"
                                     f"\t0,0,0"
@@ -438,8 +605,10 @@ def generate(
 
         logger.info(
             f"Processed {processed} genes, skipped {skipped}, "
-            f"wrote {total_entries} bedGraph entries"
+            f"wrote {total_entries} prediction records"
         )
+        if total_entries == 0:
+            raise RuntimeError("No prediction records were generated")
 
         # ── 5. Sort and deduplicate (mean for overlapping genes) ──────────
         sorted_bg = tmp_dir / "sorted.bedGraph"
@@ -468,23 +637,33 @@ def generate(
             )
         logger.info("bedGraph sorted and deduplicated")
 
-        # ── 6. Chromosome sizes ───────────────────────────────────────────
-        chrom_sizes = tmp_dir / "hg38.chrom.sizes"
-        urllib.request.urlretrieve(
-            "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes",
-            str(chrom_sizes),
-        )
+        # ── 6. Preserve bedGraph and load chromosome sizes ────────────────
+        stem = MODEL_STEMS[model_name]
+        bedgraph_path = OUTPUT_DIR / f"{stem}.bedGraph"
+        temporary_bedgraph = OUTPUT_DIR / f".{stem}.bedGraph.tmp"
+        shutil.copy2(deduped_bg, temporary_bedgraph)
+        temporary_bedgraph.replace(bedgraph_path)
+        logger.success(f"bedGraph written to {bedgraph_path}")
+        chrom_sizes = _get_chrom_sizes(tmp_dir)
 
         # ── 7. bedGraph → bigWig ─────────────────────────────────────────
-        bw_path = supp_dir / "NMDetectiveAI_MANE.bw"
+        temporary_bw = OUTPUT_DIR / f".{stem}.bw.tmp"
+        temporary_bw.unlink(missing_ok=True)
         subprocess.run(
-            [_BEDGRAPH_TO_BIGWIG, str(deduped_bg), str(chrom_sizes), str(bw_path)],
+            [
+                _BEDGRAPH_TO_BIGWIG,
+                str(deduped_bg),
+                str(chrom_sizes),
+                str(temporary_bw),
+            ],
             check=True,
         )
+        bw_path = OUTPUT_DIR / f"{stem}.bw"
+        temporary_bw.replace(bw_path)
         logger.success(f"bigWig written to {bw_path}")
 
         # ── 8. Save BED with header ──────────────────────────────────────
-        bed_path = supp_dir / "NMDetectiveAI_MANE.bed"
+        temporary_bed = OUTPUT_DIR / f".{stem}.bed.tmp"
         if mode == "snv":
             # Sort enriched BED by chrom, start
             sorted_bed = tmp_dir / "sorted.bed"
@@ -497,13 +676,15 @@ def generate(
                 "\tthickStart\tthickEnd\titemRgb"
                 "\tprediction\tgeneName\ttranscriptId\taaPosition\trefCodon\tmutCodon\n"
             )
-            with open(bed_path, "w") as out_fh, open(sorted_bed) as in_fh:
+            with open(temporary_bed, "w") as out_fh, open(sorted_bed) as in_fh:
                 out_fh.write(header)
                 shutil.copyfileobj(in_fh, out_fh)
         else:
-            with open(bed_path, "w") as out_fh, open(deduped_bg) as in_fh:
+            with open(temporary_bed, "w") as out_fh, open(deduped_bg) as in_fh:
                 out_fh.write("#chrom\tchromStart\tchromEnd\tprediction\n")
                 shutil.copyfileobj(in_fh, out_fh)
+        bed_path = OUTPUT_DIR / f"{stem}.bed"
+        temporary_bed.replace(bed_path)
         logger.success(f"BED written to {bed_path}")
 
         # ── 9. Summary stats ─────────────────────────────────────────────
@@ -526,8 +707,7 @@ def generate_from_csvs(
     a bigWig + BED.
     """
     csv_dir = TABLES_DIR / "GW"
-    supp_dir = PROJ_ROOT / "manuscript" / "supplementary" / "files"
-    supp_dir.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     tmp_dir = Path(tempfile.mkdtemp())
 
     try:
@@ -637,7 +817,7 @@ def generate_from_csvs(
         )
 
         # ── 6. bedGraph → bigWig ─────────────────────────────────────────
-        bw_path = supp_dir / "NMDetectiveAI_GW.bw"
+        bw_path = OUTPUT_DIR / "NMDetectiveAI_GW.bw"
         subprocess.run(
             [_BEDGRAPH_TO_BIGWIG, str(deduped_bg), str(chrom_sizes), str(bw_path)],
             check=True,
@@ -645,7 +825,7 @@ def generate_from_csvs(
         logger.success(f"bigWig written to {bw_path}")
 
         # ── 7. Save BED with header ──────────────────────────────────────
-        bed_path = supp_dir / "NMDetectiveAI_GW.bed"
+        bed_path = OUTPUT_DIR / "NMDetectiveAI_GW.bed"
         with open(bed_path, "w") as out_fh, open(deduped_bg) as in_fh:
             out_fh.write("#chrom\tchromStart\tchromEnd\tprediction\n")
             shutil.copyfileobj(in_fh, out_fh)

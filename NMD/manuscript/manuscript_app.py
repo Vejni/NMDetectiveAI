@@ -70,6 +70,7 @@ from NMD.manuscript.selection import (
     TCGA_cancer_genes,
 )
 from NMD.manuscript.supplementary import (
+    gnomad_rule_ai_disagreements,
     SP_all_raw,
     top_long_exons,
 )
@@ -175,11 +176,14 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
     "FigE10": [
         ("", extended_data_e10, ".xlsx"),
     ],
-    "FigS2": [
+    "FigS1": [
         ("", top_long_exons, ".xlsx"),
     ],
-    "FigS3": [
+    "FigS2": [
         ("", SP_all_raw, ".csv"),
+    ],
+    "FigS3": [
+        ("", gnomad_rule_ai_disagreements, ".xlsx"),
     ],
 }
 

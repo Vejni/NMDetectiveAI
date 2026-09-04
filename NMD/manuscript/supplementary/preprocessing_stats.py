@@ -6,9 +6,12 @@ somatic_TCGA, germline_TCGA, and GTEx datasets with variant counts and
 NMD efficiency changes across preprocessing steps.
 """
 
+from pathlib import Path
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from loguru import logger
 
 from NMD.config import (
@@ -26,28 +29,29 @@ from NMD.manuscript.output import get_paths
 SOMATIC_STATS_FILE = TABLES_DIR / "data" / "PTC" / "somatic_TCGA_preprocessing_stats.csv"
 GERMLINE_STATS_FILE = TABLES_DIR / "data" / "PTC" / "germline_TCGA_preprocessing_stats.csv"
 GTEX_STATS_FILE = TABLES_DIR / "data" / "PTC" / "GTEx_preprocessing_stats.csv"
+COLLEAGUE_SOURCE_FILE = Path(
+    "/g/strcombio/fsupek_home/gpalou/collabs/Marcell/"
+    "FigS1_source_data/FigS1_source_data_ALL_COHORTS.txt"
+)
 SCRIPT_NAME = "preprocessing_stats"
 
 # Plot aesthetics
 COLOR_SNV = CONTRASTING_2_COLOURS[1]  # '#022778' - dark blue
 COLOR_INDEL = CONTRASTING_2_COLOURS[0]  # '#ff9e9d' - light pink
 
-FIGURE_SIZE = (18, 13)
+FIGURE_SIZE = (20, 16)
 DPI = 300
-SOURCE_DATA_COLUMNS = [
-    "step",
-    "n_snvs",
-    "n_indels",
-    *[
-        f"{prefix}_{statistic}"
-        for prefix in (
-            "last_exon_snv",
-            "last_exon_indel",
-            "triggering_snv",
-            "triggering_indel",
-        )
-        for statistic in ("mean", "ci_lower", "ci_upper")
-    ],
+SOURCE_DATA_COLUMNS = ["step", "source", "n_total", "n_snvs", "n_indels"]
+SOURCE_DATA_COLUMNS += ["evading_all_median", "triggering_all_median"]
+SOURCE_DATA_COLUMNS += [
+    f"{prefix}_{statistic}"
+    for prefix in (
+        "evading_snv",
+        "evading_indel",
+        "triggering_snv",
+        "triggering_indel",
+    )
+    for statistic in ("mean", "ci_lower", "ci_upper")
 ]
 
 
@@ -55,8 +59,44 @@ SOURCE_DATA_COLUMNS = [
 # DATA PROCESSING
 # ============================================================================
 
+def _combine_preprocessing_phases(current, colleague):
+    """Join upstream filtering summaries to the current preprocessing trace."""
+    upstream = pd.DataFrame(
+        {
+            "step": colleague["Description"].str.replace(
+                r"^\d+\)\s*", "", regex=True
+            ),
+            "source": "Upstream filtering",
+            "n_total": colleague["Rows"],
+            "evading_all_median": colleague["Median_Evad"],
+            "triggering_all_median": colleague["Median_Trig"],
+        }
+    )
+    downstream = current.copy()
+    downstream.insert(1, "source", "Current preprocessing")
+    downstream.insert(2, "n_total", downstream["n_snvs"] + downstream["n_indels"])
+
+    if int(upstream.iloc[-1]["n_total"]) != int(downstream.iloc[0]["n_total"]):
+        raise ValueError("Upstream and current preprocessing counts do not meet")
+    for column in downstream.columns:
+        if column not in upstream:
+            upstream[column] = np.nan
+    for column in upstream.columns:
+        if column not in downstream:
+            downstream[column] = np.nan
+    combined = pd.concat(
+        [upstream, downstream.iloc[1:]], ignore_index=True, sort=False
+    )
+    handoff = len(upstream) - 1
+    for column in downstream.columns:
+        value = downstream.iloc[0][column]
+        if column not in {"step", "source", "n_total"} and pd.notna(value):
+            combined.loc[handoff, column] = value
+    return combined[SOURCE_DATA_COLUMNS]
+
+
 def process_data():
-    """Load and combine preprocessing statistics. Returns DataFrame for plotting."""
+    """Load and combine upstream and current preprocessing statistics."""
     
     logger.info("Starting data processing...")
     
@@ -76,10 +116,23 @@ def process_data():
     gtex_stats['dataset'] = 'GTEx'
     logger.info(f"Loaded {len(gtex_stats)} preprocessing steps")
     
+    colleague = pd.read_csv(COLLEAGUE_SOURCE_FILE, sep="\t", na_values="NA")
+    cohort_names = {
+        "somatic_TCGA": "somatic_TCGA",
+        "germline_TCGA": "germline_TCGA",
+        "GTEx": "germline_GTEx",
+    }
+    current = {
+        "somatic_TCGA": somatic_stats,
+        "germline_TCGA": germline_stats,
+        "GTEx": gtex_stats,
+    }
     return {
-        'somatic_TCGA': somatic_stats,
-        'germline_TCGA': germline_stats,
-        'GTEx': gtex_stats
+        dataset: _combine_preprocessing_phases(
+            table,
+            colleague.loc[colleague["Cohort"].eq(cohort_names[dataset])].copy(),
+        )
+        for dataset, table in current.items()
     }
 
 
@@ -116,12 +169,28 @@ def _step_labels(steps):
         "Regression Corrected": "Regression\ncorrected",
         "Threshold Filtered 4.0": "Threshold\nfiltered",
         "FS Corrected": "Frameshifts\ncorrected",
+        "Original Dataset": "Original\ndataset",
+        "SNV/Indel burden ratios": "SNV/indel\nburden ratios",
+        "TSL-MANE score <= 3": "TSL-MANE\nscore <= 3",
+        "NMD Mixed Class (UTR structure)": "Mixed class\n(UTR structure)",
+        "Best Transcript per PTC (TSL-MANE score = 1)": "Best transcript\nper PTC",
+        "NMD Mixed Class (c./n.c SNV)": "Mixed class\n(c./n.c. SNV)",
+        "MNV Rescue": "MNV rescue",
+        "No downstream PTC (Indels)": "No downstream\nPTC (indels)",
+        "Truncating Germline Overlap": "Truncating germline\noverlap",
+        "Coeff. of Variation > 0.5": "Coefficient of\nvariation > 0.5",
+        "Single Exon Genes": "Single-exon\ngenes",
+        "Heterozygous Variants": "Heterozygous\nvariants",
+        "Low Expression (<5 TPM)": "Low expression\n(<5 TPM)",
+        "Low VAF (< 0.2)": "Low VAF\n(<0.2)",
+        "Somatic CNA Overlap": "Somatic CNA\noverlap",
+        "Final ASE Set (Remove NAs in NMDeff)": "Final ASE set",
     }
     return [replacements.get(step, step) for step in steps]
 
 
 def plot_combined_preprocessing_steps(datasets_dict):
-    """Plot count and NMD-efficiency trajectories for each final PTC cohort."""
+    """Overlay retained counts and NMD efficiency with a pipeline-axis break."""
     dataset_order = ["somatic_TCGA", "germline_TCGA", "GTEx"]
     datasets = [(name, datasets_dict[name]) for name in dataset_order]
     dataset_titles = {
@@ -129,65 +198,156 @@ def plot_combined_preprocessing_steps(datasets_dict):
         "germline_TCGA": "Germline TCGA",
         "GTEx": "GTEx",
     }
-    figure, axes = plt.subplots(len(datasets), 2, figsize=FIGURE_SIZE, squeeze=False)
-    line_specs = [
-        ("last_exon_snv", "Last-exon SNVs", COLOR_SNV, "o-"),
-        ("last_exon_indel", "Last-exon indels", COLOR_INDEL, "o--"),
-        ("triggering_snv", "NMD-triggering SNVs", "#2d8b4d", "s-"),
-        ("triggering_indel", "NMD-triggering indels", "#8c564b", "s--"),
-    ]
+    figure = plt.figure(figsize=FIGURE_SIZE)
+    outer_grid = figure.add_gridspec(len(datasets), 1, hspace=0.8)
+    figure.subplots_adjust(left=0.07, right=0.93, top=0.96, bottom=0.08)
+    trajectory_colors = {"evading": COLOR_INDEL, "triggering": COLOR_SNV}
     for row, (dataset_name, data) in enumerate(datasets):
-        count_axis, efficiency_axis = axes[row]
-        positions = np.arange(len(data))
-        labels = _step_labels(data["step"])
-        count_axis.bar(positions, data["n_snvs"], color=COLOR_SNV, label="SNVs")
-        if data["n_indels"].fillna(0).gt(0).any():
+        handoff = data.index[data["source"].eq("Upstream filtering")][-1]
+        upstream = data.iloc[: handoff + 1].copy()
+        downstream = data.iloc[handoff:].copy()
+        panel_grid = outer_grid[row].subgridspec(
+            1,
+            2,
+            width_ratios=(len(upstream), len(downstream)),
+            wspace=0.08,
+        )
+        count_axes = [
+            figure.add_subplot(panel_grid[0, 0]),
+            figure.add_subplot(panel_grid[0, 1]),
+        ]
+        efficiency_axes = [axis.twinx() for axis in count_axes]
+
+        for phase, count_axis, efficiency_axis, phase_data in zip(
+            ("Upstream filtering", "Final dataset preprocessing"),
+            count_axes,
+            efficiency_axes,
+            (upstream, downstream),
+        ):
+            positions = np.arange(len(phase_data))
+            unsplit = phase_data["n_snvs"].isna()
             count_axis.bar(
-                positions,
-                data["n_indels"],
-                bottom=data["n_snvs"],
+                positions[unsplit],
+                phase_data.loc[unsplit, "n_total"],
+                color=COLOR_SNV,
+                alpha=0.45,
+            )
+            count_axis.bar(
+                positions[~unsplit],
+                phase_data.loc[~unsplit, "n_snvs"],
+                color=COLOR_SNV,
+                alpha=0.8,
+            )
+            count_axis.bar(
+                positions[~unsplit],
+                phase_data.loc[~unsplit, "n_indels"],
+                bottom=phase_data.loc[~unsplit, "n_snvs"],
                 color=COLOR_INDEL,
-                label="Indels",
+                alpha=0.8,
             )
-        count_axis.set_title(
-            f"{chr(ord('a') + row * 2)}  {dataset_titles[dataset_name]} variants retained during preprocessing",
-            loc="left",
-            fontweight="bold",
+            for classification in ("evading", "triggering"):
+                color = trajectory_colors[classification]
+                if phase == "Upstream filtering":
+                    efficiency_axis.plot(
+                        positions,
+                        phase_data[f"{classification}_all_median"],
+                        color=color,
+                        marker="D",
+                        markersize=4,
+                        linewidth=1.8,
+                    )
+                else:
+                    for variant_type, marker_face in (
+                        ("snv", color),
+                        ("indel", "white"),
+                    ):
+                        prefix = f"{classification}_{variant_type}"
+                        efficiency_axis.plot(
+                            positions,
+                            phase_data[f"{prefix}_mean"],
+                            color=color,
+                            marker="o",
+                            markerfacecolor=marker_face,
+                            markeredgecolor=color,
+                            markersize=5,
+                            linewidth=1.8,
+                        )
+                        efficiency_axis.fill_between(
+                            positions,
+                            phase_data[f"{prefix}_ci_lower"],
+                            phase_data[f"{prefix}_ci_upper"],
+                            color=color,
+                            alpha=0.12,
+                        )
+            efficiency_axis.axhline(
+                0, color="black", linestyle="--", linewidth=0.8
+            )
+            count_axis.set_xticks(positions)
+            count_axis.set_xticklabels(
+                _step_labels(phase_data["step"]),
+                rotation=48,
+                ha="right",
+                fontsize=7,
+            )
+            count_axis.set_title(phase, fontsize=10, pad=5)
+            count_axis.grid(axis="y", alpha=0.3)
+            count_axis.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+            count_axis.margins(x=0.015)
+
+        count_axes[0].set_ylabel("Variants retained")
+        efficiency_axes[1].set_ylabel("NMD efficiency")
+        efficiency_limits = [axis.get_ylim() for axis in efficiency_axes]
+        shared_limits = (
+            min(limits[0] for limits in efficiency_limits),
+            max(limits[1] for limits in efficiency_limits),
         )
-        count_axis.set_ylabel("Variants")
-        count_axis.grid(axis="y", alpha=0.3)
-        count_axis.legend(loc="upper right", frameon=True)
+        for efficiency_axis in efficiency_axes:
+            efficiency_axis.set_ylim(shared_limits)
+        efficiency_axes[0].tick_params(right=False, labelright=False)
+        efficiency_axes[0].spines["right"].set_visible(False)
+        count_axes[1].tick_params(axis="y", labelsize=8, pad=2)
 
-        for prefix, label, color, style in line_specs:
-            if data[f"{prefix}_mean"].notna().sum() == 0:
-                continue
-            efficiency_axis.plot(
-                positions, data[f"{prefix}_mean"], style, color=color, label=label,
-                linewidth=1.8, markersize=4,
+        diagonal_size = 0.012
+        for y_position in (0, 1):
+            count_axes[0].plot(
+                (1 - diagonal_size, 1 + diagonal_size),
+                (y_position - diagonal_size, y_position + diagonal_size),
+                transform=count_axes[0].transAxes,
+                color="black",
+                clip_on=False,
             )
-            efficiency_axis.fill_between(
-                positions,
-                data[f"{prefix}_ci_lower"],
-                data[f"{prefix}_ci_upper"],
-                color=color,
-                alpha=0.12,
+            count_axes[1].plot(
+                (-diagonal_size, diagonal_size),
+                (y_position - diagonal_size, y_position + diagonal_size),
+                transform=count_axes[1].transAxes,
+                color="black",
+                clip_on=False,
             )
-        efficiency_axis.axhline(0, color="black", linestyle="--", linewidth=0.8)
-        efficiency_axis.set_title(
-            f"{chr(ord('b') + row * 2)}  Mean NMD efficiency during {dataset_titles[dataset_name]} preprocessing",
-            loc="left",
+        figure.text(
+            count_axes[0].get_position().x0,
+            count_axes[0].get_position().y1 + 0.025,
+            f"{chr(ord('a') + row)}  {dataset_titles[dataset_name]} variant retention and NMD efficiency during preprocessing",
+            ha="left",
+            va="bottom",
             fontweight="bold",
+            fontsize=12,
         )
-        efficiency_axis.set_ylabel("Mean NMD efficiency")
-        efficiency_axis.grid(axis="y", alpha=0.3)
-        efficiency_axis.legend(loc="upper right", frameon=True, fontsize=8)
 
-        for axis in (count_axis, efficiency_axis):
-            axis.set_xticks(positions)
-            axis.set_xticklabels(labels, rotation=35, ha="right", fontsize=7)
-            axis.margins(x=0.01)
+        legend_handles = [
+            Line2D([], [], color=COLOR_INDEL, marker="o", label="NMD-evading"),
+            Line2D([], [], color=COLOR_SNV, marker="o", label="NMD-triggering"),
+            Line2D([], [], color="0.3", marker="D", linestyle="none", label="All variants, median"),
+            Line2D([], [], color="0.3", marker="o", markerfacecolor="0.3", linestyle="none", label="SNVs, mean"),
+            Line2D([], [], color="0.3", marker="o", markerfacecolor="white", linestyle="none", label="Indels, mean"),
+        ]
+        efficiency_axes[1].legend(
+            handles=legend_handles,
+            loc="upper right",
+            frameon=True,
+            fontsize=8,
+            ncol=2,
+        )
 
-    figure.tight_layout(h_pad=2.2, w_pad=2.5)
     return figure
 
 
@@ -225,7 +385,12 @@ def main(figure_label=None, figure_number=None, regenerate=False):
     if not regenerate and paths.source_data.exists():
         datasets_dict = load_source_data(paths.source_data)
     else:
-        required_files = [SOMATIC_STATS_FILE, GERMLINE_STATS_FILE, GTEX_STATS_FILE]
+        required_files = [
+            SOMATIC_STATS_FILE,
+            GERMLINE_STATS_FILE,
+            GTEX_STATS_FILE,
+            COLLEAGUE_SOURCE_FILE,
+        ]
         missing_files = [path for path in required_files if not path.exists()]
         if missing_files:
             raise FileNotFoundError(f"Missing preprocessing statistics: {missing_files}")
