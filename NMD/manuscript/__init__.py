@@ -10,7 +10,7 @@ Subfolder layout maps to figure numbers:
   PE/            → Fig4
   LE/            → Fig5
   SP/            → Fig6
-  selection/     → Fig7
+  selection/     → Fig6
   supplementary/ → Supplementary figures
 """
 

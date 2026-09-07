@@ -196,12 +196,12 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = True,
 ):
-    """Generate gnomAD NMD status pie charts (Fig7b).
+    """Generate gnomAD NMD status pie charts (Fig6b).
 
     Args:
-        figure_label: Panel label (e.g. "Fig8b") when called from the
+        figure_label: Panel label (e.g. "Fig6b") when called from the
             manuscript app.  *None* → standalone mode.
-        figure_number: Figure number (e.g. "Fig8") when called from the
+        figure_number: Figure number (e.g. "Fig6") when called from the
             manuscript app.
         regenerate: If *False* and source data already exists, skip the
             data-processing step and plot directly from the saved table.

@@ -313,7 +313,7 @@ def plot_dms_metric(axis: plt.Axes, metrics: pd.DataFrame, metric: str, title: s
         ],
         fontsize=7.5,
     )
-    axis.set_ylabel("Spearman rho" if metric == "spearman_rho" else "Shape R²")
+    axis.set_ylabel("Spearman rho" if metric == "spearman_rho" else "Shape r²")
     axis.set_title(title, loc="left", fontweight="bold")
     axis.legend(frameon=True, fontsize=7, loc="lower left")
 

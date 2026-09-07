@@ -106,7 +106,7 @@ def plot_ptc_position(data: pd.DataFrame):
     # X-axis labels – show every 5th position to avoid crowding
     ax.set_xticks(range(len(positions)))
     tick_labels = [
-        str(p) if (idx % 5 == 0) else ""
+        str(p - 1) if (idx % 5 == 0) else ""
         for idx, p in enumerate(positions)
     ]
     ax.set_xticklabels(tick_labels, rotation=90, fontsize=8, va="top")

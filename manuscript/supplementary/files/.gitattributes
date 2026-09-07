@@ -1,3 +1,0 @@
-GW.predictions.tar.gz filter=lfs diff=lfs merge=lfs -text
-NMDetectiveAI_MANE.bw.gz filter=lfs diff=lfs merge=lfs -text
-NMDetectiveAI_MANE.bed.gz filter=lfs diff=lfs merge=lfs -text

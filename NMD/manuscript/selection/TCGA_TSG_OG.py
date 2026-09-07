@@ -40,7 +40,7 @@ from sklearn.mixture import GaussianMixture
 from loguru import logger
 
 from NMD.config import PROCESSED_DATA_DIR, INTERIM_DATA_DIR, RAW_DATA_DIR, TABLES_DIR
-from NMD.manuscript.output import get_paths
+from NMD.manuscript.output import get_analysis_table_path, get_paths
 
 SCRIPT_NAME = "TCGA_TSG_OG"
 
@@ -664,9 +664,7 @@ def main(figure_label=None, figure_number=None, regenerate=True):
         if paths.source_data:
             pd.DataFrame(all_rows).to_csv(paths.source_data, index=False)
             logger.info(f"Saved category results to {paths.source_data}")
-            gene_path = paths.source_data.with_name(
-                paths.source_data.stem + "_per_gene" + paths.source_data.suffix
-            )
+            gene_path = get_analysis_table_path("TCGA_TSG_OG_per_gene.csv")
             pd.concat(all_gene_rows, ignore_index=True).to_csv(gene_path, index=False)
             logger.info(f"Saved per-gene log ORs to {gene_path}")
 

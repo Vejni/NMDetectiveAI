@@ -18,9 +18,9 @@ from tqdm import tqdm
 
 from NMD.config import (
     TABLES_DIR,
+    MANUSCRIPT_TABLES_DIR,
     GENCODE_VERSION,
     COLOURS,
-    PROJ_ROOT,
     CONTRASTING_3_COLOURS
 )
 from NMD.manuscript.output import get_paths
@@ -31,7 +31,7 @@ from NMD.manuscript.output import get_paths
 
 # Input/output paths
 GW_PREDICTIONS_DIR = TABLES_DIR / "GW"
-SUPPL_TABLE = PROJ_ROOT / "manuscript" / "supplementary" / "tables" / "penultimate_exon_fits.csv"
+SUPPL_TABLE = MANUSCRIPT_TABLES_DIR / "penultimate_exon_fits.csv"
 SCRIPT_NAME = "penultimate_exon_genome_wide"
 
 # Example genes to plot

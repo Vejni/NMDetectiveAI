@@ -4,9 +4,6 @@ data/external/
 data/interim/
 data/raw/annotations/
 data/raw/PTC/
-manuscript/supplementary/files/*TCGA*
-manuscript/supplementary/files/*GTEx*
-manuscript/supplementary/files/predictions/
 reviews/
 !NMD/analysis/reviews/
 !NMD/analysis/reviews/*.py

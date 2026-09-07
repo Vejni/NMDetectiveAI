@@ -9,7 +9,9 @@ Provides a unified interface for resolving output paths in two modes:
 2. **Manuscript app mode** (via manuscript CLI):
    - Figures → MANUSCRIPT_FIGURES_DIR / "<FigN>" / "<FigN><panel>.png"
    - Source data → MANUSCRIPT_FIGURES_DIR / "source_data" / "<FigN>" / "<FigN><panel>.csv"
-   - Shared tables → MANUSCRIPT_TABLES_DIR / "<name>.csv" (important/shared)
+    - Supplementary figures → manuscript/supplementary / "<FigSN>.png"
+    - Supplementary source data → manuscript/supplementary/source_data / "<FigSN>.csv"
+    - Shared tables → TABLES_DIR / "<name>.csv" (important/shared)
                    or TABLES_DIR / "analysis" / "<name>.csv" (internal)
 """
 
@@ -24,6 +26,7 @@ from NMD.config import (
     TABLES_DIR,
     MANUSCRIPT_FIGURES_DIR,
     MANUSCRIPT_EXTENDED_DIR,
+    MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR,
     MANUSCRIPT_TABLES_DIR,
 )
 
@@ -86,9 +89,8 @@ def get_paths(
             fig_dir = MANUSCRIPT_EXTENDED_DIR
             source_dir = MANUSCRIPT_EXTENDED_DIR / "source_data"
         elif figure_number.startswith("FigS"):
-            supplementary_dir = MANUSCRIPT_FIGURES_DIR.parent / "supplementary" / "figures"
-            fig_dir = supplementary_dir / figure_number
-            source_dir = supplementary_dir / "source_data" / figure_number
+            fig_dir = MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR
+            source_dir = MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR / "source_data"
         else:
             fig_dir = MANUSCRIPT_FIGURES_DIR / figure_number
             source_dir = MANUSCRIPT_FIGURES_DIR / "source_data" / figure_number
@@ -138,7 +140,7 @@ def get_analysis_table_path(name: str) -> Path:
 
 
 def get_manuscript_table_path(name: str) -> Path:
-    """Return a path under MANUSCRIPT_TABLES_DIR for important shared tables.
+    """Return a path under TABLES_DIR for important shared tables.
 
     These are supplementary tables intended for publication (e.g. PCA results,
     model parameters).

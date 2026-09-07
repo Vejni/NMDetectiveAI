@@ -1,4 +1,4 @@
-"""Selection analysis manuscript figures (Fig7)."""
+"""Selection analysis manuscript figures (Fig6)."""
 
 from . import (
     gnomad_disease_genes,

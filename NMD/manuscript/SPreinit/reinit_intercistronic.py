@@ -111,7 +111,7 @@ def plot_intercistronic(data: pd.DataFrame):
     ax.plot(x_line, slope * x_line + intercept, color="#ff9e9d", linewidth=2.5, zorder=3)
 
     ax.text(
-        0.03, 0.95, f"R = {r:.2f}, p = {p:.1e}",
+        0.03, 0.95, f"r = {r:.2f}, p = {p:.1e}",
         transform=ax.transAxes, fontsize=14, fontweight="bold",
         verticalalignment="top",
         bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),

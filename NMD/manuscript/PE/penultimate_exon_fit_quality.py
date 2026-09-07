@@ -13,7 +13,7 @@ from loguru import logger
 from pathlib import Path
 
 from NMD.config import (
-    PROJ_ROOT,
+    MANUSCRIPT_TABLES_DIR,
     COLOURS,
     CONTRASTING_3_COLOURS,
 )
@@ -24,7 +24,7 @@ from NMD.manuscript.output import get_paths
 # ============================================================================
 
 # Input paths (from supplementary analysis)
-SUPPL_TABLE = PROJ_ROOT / "manuscript" / "supplementary" / "tables" / "penultimate_exon_fits.csv"
+SUPPL_TABLE = MANUSCRIPT_TABLES_DIR / "penultimate_exon_fits.csv"
 
 # Highlighted genes to mark with dashed lines
 HIGHLIGHTED_GENES = ["PTEN", "TP53", "BRCA2"]

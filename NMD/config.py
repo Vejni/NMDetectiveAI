@@ -18,11 +18,12 @@ DEFAULT_MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 REPORTS_DIR = PROJ_ROOT / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures"
 TABLES_DIR = REPORTS_DIR / "tables"
+FILES_DIR = REPORTS_DIR / "files"
 
 MANUSCRIPT_FIGURES_DIR = PROJ_ROOT / "manuscript" / "figures"
 MANUSCRIPT_EXTENDED_DIR = PROJ_ROOT / "manuscript" / "extended"
-MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR = PROJ_ROOT / "manuscript" / "supplementary" / "figures"
-MANUSCRIPT_TABLES_DIR = PROJ_ROOT / "manuscript" / "supplementary" / "tables"
+MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR = PROJ_ROOT / "manuscript" / "supplementary"
+MANUSCRIPT_TABLES_DIR = TABLES_DIR
 
 # Global random seed
 SEED = 42

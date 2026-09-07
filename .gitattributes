@@ -1,2 +1,4 @@
 manuscript/supplementary/files/*.bb filter=lfs diff=lfs merge=lfs -text
 models/NMDetectiveAI.pt filter=lfs diff=lfs merge=lfs -text
+manuscript/predictions/*.bed.gz filter=lfs diff=lfs merge=lfs -text
+manuscript/predictions/*.bw.gz filter=lfs diff=lfs merge=lfs -text

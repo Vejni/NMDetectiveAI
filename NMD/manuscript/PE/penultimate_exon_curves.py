@@ -16,7 +16,7 @@ from scipy.optimize import curve_fit
 from tqdm import tqdm
 
 from NMD.config import (
-    PROJ_ROOT,
+    MANUSCRIPT_TABLES_DIR,
     TABLES_DIR,
     COLOURS,
     CONTRASTING_3_COLOURS,
@@ -30,7 +30,7 @@ from NMD.manuscript.output import get_paths
 
 # Input paths
 GW_PREDICTIONS_DIR = TABLES_DIR / "GW"
-SUPPL_TABLE = PROJ_ROOT / "manuscript" / "supplementary" / "tables" / "penultimate_exon_fits.csv"
+SUPPL_TABLE = MANUSCRIPT_TABLES_DIR / "penultimate_exon_fits.csv"
 
 # Highlighted genes to show fitted curves
 HIGHLIGHTED_GENES = ["PTEN", "TP53", "BRCA2"]

@@ -176,13 +176,13 @@ FIGURE_REGISTRY: dict[str, list[tuple[str, object, str]]] = {
     "FigE10": [
         ("", extended_data_e10, ".xlsx"),
     ],
-    "FigS1": [
+    "FigS2": [
         ("", top_long_exons, ".xlsx"),
     ],
-    "FigS2": [
+    "FigS3": [
         ("", SP_all_raw, ".csv"),
     ],
-    "FigS3": [
+    "FigS4": [
         ("", gnomad_rule_ai_disagreements, ".xlsx"),
     ],
 }
@@ -221,7 +221,7 @@ def _run_panel(
 def generate_figs(
     fig: str = typer.Option(
         None,
-        help="Generate a specific figure (e.g. Fig2, Fig7, supplementary). "
+        help="Generate a specific figure (e.g. Fig2, Fig6, supplementary). "
              "Omit to generate all.",
     ),
     regenerate: bool = typer.Option(
@@ -253,17 +253,17 @@ def generate_figs(
 
 @app.command(name="panel")
 def gen_panel(
-    panel_id: str = typer.Argument(..., help="Panel ID (e.g., fig2a, Fig7c, fig2cde)"),
+    panel_id: str = typer.Argument(..., help="Panel ID (e.g., fig2a, Fig6c, fig2cde)"),
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
     """Generate a specific panel."""
     import re
     
     # Parse panel_id to extract figure and panel letters
-    # Expected format: fig2a, Fig7c, fig2cde, supplementarySomething, etc.
+    # Expected format: fig2a, Fig6c, fig2cde, supplementarySomething, etc.
     match = re.match(r'(fig(?:s|e)?\d+|supplementary)([a-z0-9_]+)?', panel_id.lower())
     if not match:
-        logger.error(f"Invalid panel ID format: {panel_id}. Expected format: fig2a, Fig7c, etc.")
+        logger.error(f"Invalid panel ID format: {panel_id}. Expected format: fig2a, Fig6c, etc.")
         raise typer.Exit(1)
     
     figure_number = match.group(1)
@@ -346,16 +346,8 @@ def gen_fig5(
 def gen_fig6(
     regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
 ):
-    """Generate all Fig6 (Local sequence context) panels."""
+    """Generate all Fig6 (Selection) panels."""
     generate_figs(fig="Fig6", regenerate=regenerate)
-
-
-@app.command(name="fig7")
-def gen_fig7(
-    regenerate: bool = typer.Option(False, "--regenerate", help="Force source data regeneration."),
-):
-    """Generate all Fig7 (Selection) panels."""
-    generate_figs(fig="Fig7", regenerate=regenerate)
 
 @app.command(name="all")
 def gen_all(

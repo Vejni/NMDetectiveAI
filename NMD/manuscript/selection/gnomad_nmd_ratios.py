@@ -439,9 +439,9 @@ def main(
     """Generate gnomAD NMD categorisation figure (panels a+b).
 
     Args:
-        figure_label: Panel label (e.g. "Fig7ab") when called from the
+        figure_label: Panel label (e.g. "Fig6ab") when called from the
             manuscript app.  *None* → standalone mode.
-        figure_number: Figure number (e.g. "Fig7") when called from the
+        figure_number: Figure number (e.g. "Fig6") when called from the
             manuscript app.
         regenerate: If *False* and source data already exists, skip the
             data-processing step and plot directly from the saved table.

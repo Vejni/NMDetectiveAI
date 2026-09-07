@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Manuscript figure: gnomAD NMD Evasion Mechanisms Bar Chart (Fig8c)
+Manuscript figure: gnomAD NMD Evasion Mechanisms Bar Chart (Fig6c)
 
 This script creates a bar chart showing the breakdown of NMD evasion
 mechanisms among rare gnomAD PTCs, with shading based on AI predictions.
@@ -202,12 +202,12 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = True,
 ):
-    """Generate gnomAD NMD evasion mechanisms bar chart (Fig7c).
+    """Generate gnomAD NMD evasion mechanisms bar chart (Fig6c).
 
     Args:
-        figure_label: Panel label (e.g. "Fig8c") when called from the
+        figure_label: Panel label (e.g. "Fig6c") when called from the
             manuscript app.  *None* → standalone mode.
-        figure_number: Figure number (e.g. "Fig8") when called from the
+        figure_number: Figure number (e.g. "Fig6") when called from the
             manuscript app.
         regenerate: If *False* and source data already exists, skip the
             data-processing step and plot directly from the saved table.

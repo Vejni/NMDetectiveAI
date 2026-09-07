@@ -83,7 +83,7 @@ def plot_kozak(data: pd.DataFrame):
     ax.plot(x_range, slope * x_range + intercept, color=LINE_COLOR, linewidth=2.5)
 
     ax.text(
-        0.03, 0.95, f"R = {r:.2f}, p = {p:.1e}",
+        0.03, 0.95, f"r = {r:.2f}, p = {p:.1e}",
         transform=ax.transAxes, fontsize=12, fontweight="bold",
         verticalalignment="top",
         bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),

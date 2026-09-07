@@ -234,14 +234,14 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = True,
 ):
-    """Generate Fig8a: rare gnomAD variant prediction distribution.
+    """Generate Fig6a: rare gnomAD variant prediction distribution.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
         regenerate: If False and source data exists, skip processing.
     """
-    logger.info("Generating Fig8a: gnomAD rare variant prediction distributions")
+    logger.info("Generating Fig6a: gnomAD rare variant prediction distributions")
     
     from NMD.manuscript.output import get_paths
     
