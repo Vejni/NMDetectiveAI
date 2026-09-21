@@ -493,7 +493,7 @@ def plot_forest(results_rule: list[dict], results_ai: list[dict]) -> plt.Figure:
     ax.axvline(0, color="gray", linestyle="--", linewidth=1, alpha=0.6, zorder=1)
 
     ax.set_yticks(y_positions)
-    labels = [f"{cat} ({next(r for r in results_rule if r['category'] == cat)['n_genes']} genes)" for cat in categories]
+    labels = [f"{cat} ({next(r for r in results_ai if r['category'] == cat)['n_genes']} genes)" for cat in categories]
     ax.set_yticklabels(labels, fontsize=14)
     ax.set_xlabel(
         "Pooled log OR  [NMD-triggering enrichment relative to synonymous]",
