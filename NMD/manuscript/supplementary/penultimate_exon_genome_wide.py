@@ -41,6 +41,8 @@ EXAMPLE_GENES = ["BRCA2", "TP53"]  # Genes to show as examples\n\n# Colors\nMODE
 MIN_EXONS = 3  # Minimum number of coding exons required
 MIN_POINTS_FOR_FIT = 10  # Minimum points in penultimate exon to attempt fit
 PE_WINDOW_NT = 200  # Nucleotides upstream of last exon junction to analyze
+MAX_HILL_SLOPE = 20.0
+SLOPE_BOUND_TOLERANCE = 1e-6
 
 # Plot parameters
 FIGURE_SIZE = (14, 10)  # Larger to accommodate example plots
@@ -58,10 +60,10 @@ def four_param_logistic(x, a, d, c, b):
     
     Args:
         x: independent variable (positions)
-        a: minimum asymptote
-        d: maximum asymptote
+        a: upstream plateau
+        d: junction-proximal plateau
         c: inflection point (EC50)
-        b: slope
+        b: Hill slope
     
     Returns:
         y values for x
@@ -150,7 +152,7 @@ def fit_4pl_to_penultimate_exon(positions, predictions, penultimate_junction):
         d_upper = a_upper
         
         bounds_lower = [a_lower, d_lower, 1e-6, 0.01]
-        bounds_upper = [a_upper, d_upper, 1.0, 20.0]
+        bounds_upper = [a_upper, d_upper, 1.0, MAX_HILL_SLOPE]
         
         # Fit
         popt, pcov = curve_fit(
@@ -176,6 +178,12 @@ def fit_4pl_to_penultimate_exon(positions, predictions, penultimate_junction):
             'c': popt[2],  # inflection point (normalized)
             'c_absolute': c_relative_to_junction,  # inflection point (nt from junction, negative = upstream)
             'b': popt[3],  # slope
+            'slope_upper_bound': MAX_HILL_SLOPE,
+            'slope_at_upper_bound': bool(
+                np.isclose(
+                    popt[3], MAX_HILL_SLOPE, rtol=0, atol=SLOPE_BOUND_TOLERANCE
+                )
+            ),
             'r2': r2,
             'n_points': len(positions),
             'x_min': x_min,
@@ -418,10 +426,10 @@ def plot_parameter_distributions(df, df_full=None):
                        label=f'4PL fit (R²={fit_params["r2"]:.2f})')
                 # Add parameter text
                 param_text = (
-                    f'A={fit_params["A"]:.2f}\n'
-                    f'D={fit_params["D"]:.2f}\n'
-                    f'C={fit_params["C"]:.0f}\n'
-                    f'B={fit_params["B"]:.2f}'
+                    f'a={fit_params["A"]:.2f}\n'
+                    f'd={fit_params["D"]:.2f}\n'
+                    f'c={fit_params["C"]:.0f}\n'
+                    f'b={fit_params["B"]:.2f}'
                 )
                 ax.text(0.02, 0.98, param_text, transform=ax.transAxes,
                        verticalalignment='top', fontsize=8,
@@ -540,8 +548,8 @@ def plot_from_tables(df_full, example_tables, container=None,
         )
         axis.text(
             0.02, 0.98,
-            f"A={fit['a']:.2f}\nD={fit['d']:.2f}\n"
-            f"C={fit['c_absolute']:.0f}\nB={fit['b']:.2f}",
+            f"a={fit['a']:.2f}\nd={fit['d']:.2f}\n"
+            f"c={fit['c_absolute']:.0f}\nb={fit['b']:.2f}",
             transform=axis.transAxes, va="top", fontsize=8,
             bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.8},
         )
@@ -555,11 +563,11 @@ def plot_from_tables(df_full, example_tables, container=None,
         axis.grid(True, alpha=0.3)
 
     params = [
-        ("a", "Genome-wide lower-plateau estimates", "Lower plateau"),
-        ("d", "Genome-wide upper-plateau estimates", "Upper plateau"),
-        ("c_absolute", "Inflection Point (C)",
+        ("a", "Genome-wide upstream-plateau estimates (a)", "Upstream plateau"),
+        ("d", "Genome-wide junction-proximal plateau estimates (d)", "Junction-proximal plateau"),
+        ("c_absolute", "Genome-wide inflection-point estimates (c)",
          "Distance upstream from junction (nt)"),
-        ("b", "Genome-wide slope estimates", "Steepness"),
+        ("b", "Genome-wide Hill-slope estimates (b)", "Hill slope"),
     ]
     for index, (parameter, title, xlabel) in enumerate(params, start=2):
         axis = axes[index]
@@ -585,12 +593,8 @@ def plot_from_tables(df_full, example_tables, container=None,
         )
         axis.set_xlabel(xlabel, fontsize=11)
         axis.set_ylabel("Count", fontsize=11)
-        display_title = (
-            "Genome-wide inflection-point estimates"
-            if parameter == "c_absolute" else title
-        )
         axis.set_title(
-            f"{panel_labels[index]}  {display_title}", fontsize=12,
+            f"{panel_labels[index]}  {title}", fontsize=12,
             fontweight="bold",
         )
         axis.legend(fontsize=9)

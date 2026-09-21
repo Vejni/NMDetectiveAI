@@ -66,10 +66,10 @@ def four_param_logistic(x, a, d, c, b):
     
     Args:
         x: independent variable (positions)
-        a: minimum asymptote
-        d: maximum asymptote
+        a: upstream plateau
+        d: junction-proximal plateau
         c: inflection point (EC50)
-        b: slope
+        b: Hill slope
     
     Returns:
         y values for x
@@ -361,7 +361,10 @@ def plot_pe_curves_with_ci(df_ci, highlighted_genes):
             y_values,
             color=color,
             linewidth=CURVE_LINEWIDTH,
-            label=f'{gene} (MAX={params["a"]:.2f}, MIN={params["d"]:.2f}, I={params["c_absolute"]:.0f}nt, ER={params["b"]:.1f})',
+            label=(
+                f'{gene} (a={params["a"]:.2f}, d={params["d"]:.2f}, '
+                f'c={params["c_absolute"]:.0f} nt, b={params["b"]:.1f})'
+            ),
             zorder=4
         )
         

@@ -15,6 +15,8 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "start_prox_genome_wide_clusters"
 N_EXAMPLES = 3
 DPI = 300
+MAX_LOGISTIC_GROWTH_RATE = 15.0
+SLOPE_BOUND_TOLERANCE = 1e-6
 
 
 def _fit_sigmoids(predictions: pd.DataFrame) -> pd.DataFrame:
@@ -26,6 +28,7 @@ def _fit_sigmoids(predictions: pd.DataFrame) -> pd.DataFrame:
             fit = fit_logistic(
                 gene_data["cds_position"].to_numpy(),
                 gene_data["prediction"].to_numpy(),
+                max_slope=MAX_LOGISTIC_GROWTH_RATE,
             )
         except RuntimeError:
             continue
@@ -34,6 +37,15 @@ def _fit_sigmoids(predictions: pd.DataFrame) -> pd.DataFrame:
             "transcript_id": gene_data["transcript_id"].iloc[0],
             "A": fit["params"][0], "K": fit["params"][1],
             "B": fit["params"][2], "M": fit["params"][3],
+            "slope_upper_bound": MAX_LOGISTIC_GROWTH_RATE,
+            "slope_at_upper_bound": bool(
+                np.isclose(
+                    fit["params"][2],
+                    MAX_LOGISTIC_GROWTH_RATE,
+                    rtol=0,
+                    atol=SLOPE_BOUND_TOLERANCE,
+                )
+            ),
             "r2": fit["r2"], "x_min": fit["x_min"], "x_max": fit["x_max"],
             "n_predictions": len(gene_data),
         })

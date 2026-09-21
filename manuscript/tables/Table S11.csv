@@ -1,0 +1,41 @@
+Primer Name,Sequence,Strand,Description
+oIT203,AGGCATGCAAGCTTCAGAAC,Rev,To synthesise cDNA
+oIT_ILL_01_1,ACACTCTTTCCCTACACGACGCTCTTCCGATCTACCGGTACCGTCGACAC,Fwd,"Amplify cDNA and plasmidDNA of BRCA1 in 50nts library in PCR1, and with half of the P5 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_01_2,ACACTCTTTCCCTACACGACGCTCTTCCGATCTTGACCGGTACCGTCGACAC,Fwd,Same as oIT_ILL_01_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_01_3,ACACTCTTTCCCTACACGACGCTCTTCCGATCTGTGTACCGGTACCGTCGACAC,Fwd,Same as oIT_ILL_01_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_01_4,ACACTCTTTCCCTACACGACGCTCTTCCGATCTCATATACCGGTACCGTCGACAC,Fwd,Same as oIT_ILL_01_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_03_1,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTGACTGGAACGCGCAGATGATC,Rev,"Amplify cDNA and plasmidDNA of BRCA1 in 50nts library in PCR1, and with half of the P5 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_03_2,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTCTGGAACGCGCAGATGATC,Rev,Same as oIT_ILL_03_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_03_3,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTGCTCTGGAACGCGCAGATGATC,Rev,Same as oIT_ILL_03_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_03_4,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTAGATCTGGAACGCGCAGATGATC,Rev,Same as oIT_ILL_03_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_03_5,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTTACAGCTGGAACGCGCAGATGATC,Rev,Same as oIT_ILL_03_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_07_1,ACACTCTTTCCCTACACGACGCTCTTCCGATCTCAGCTCTCCAGCTCATCTCTTCAG,Fwd,"Amplify cDNA and plasmidDNA of BRCA1 in 50nts library in PCR1, and with half of the P5 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_07_2,ACACTCTTTCCCTACACGACGCTCTTCCGATCTGTAGCGCTCCAGCTCATCTCTTCAG,Fwd,Same as oIT_ILL_07_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_07_3,ACACTCTTTCCCTACACGACGCTCTTCCGATCTTCTAGAGACTCCAGCTCATCTCTTCAG,Fwd,Same as oIT_ILL_07_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_07_4,ACACTCTTTCCCTACACGACGCTCTTCCGATCTAGCTATAGDCTCCAGCTCATCTCTTCAG,Fwd,Same as oIT_ILL_07_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_09_1,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTAGCGCCCTCATTCGTGTCTGACAAGG,Rev,"Amplify cDNA of BRCA1 in 50nts library in PCR1, and with half of the P7 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_09_2,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTGCTCATTCGTGTCTGACAAGG,Rev,Same as oIT_ILL_09_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_10_1,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTCTATGAGATGATAATTACCTGACAAGGT,Rev,"Amplify plasmidDNA of BRCA1 in 50nts library in PCR1, and with half of the P7 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_10_2,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTTAGATGATAATTACCTGACAAGGT,Rev,Same as oIT_ILL_10_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_08_1,ACACTCTTTCCCTACACGACGCTCTTCCGATCTATGCGACATCACCTTAGTGAGGAAA,Fwd,"Amplify cDNA and plasmidDNA of ATP7A in 50nts library in PCR1, and with half of the P5 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_08_2,ACACTCTTTCCCTACACGACGCTCTTCCGATCTTCAGTTACATCACCTTAGTGAGGAAA,Fwd,Same as oIT_ILL_08_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_08_3,ACACTCTTTCCCTACACGACGCTCTTCCGATCTCGTACGGGCACATCACCTTAGTGAGGAAA,Fwd,Same as oIT_ILL_08_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_08_4,ACACTCTTTCCCTACACGACGCTCTTCCGATCTGACTACTTGGACATCACCTTAGTGAGGAAA,Fwd,Same as oIT_ILL_08_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_11_1,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTTGATGCTGCTTCACCTAAGTTTG,Rev,"Amplify cDNA of ATP7A in 50nts library in PCR1, and with half of the P7 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_11_2,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTGATAAGATGCTGCTTCACCTAAGTTTG,Rev,Same as oIT_ILL_11_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_ILL_12_1,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTACCCCAGCTGGTTCCAATACCTAAGTTTG,Rev,"Amplify plasmidDNA of ATP7A in 50nts library in PCR1, and with half of the P7 Illumina adapter on the overhang (used in PCR2)."
+oIT_ILL_12_2,GTGACTGGAGTTCAGACGTGTGCTCTTCCGATCTCTGGTTCCAATACCTAAGTTTG,Rev,Same as oIT_ILL_12_1 but with a frame-shift between sequencing adapter and plasmid annealing region.
+oIT_GJJ_1J,AATGATACGGCGACCACCGAGATCTACACTCTTTCCCTACACGACGCTCTTC,Fwd,Primer with the remaining part of the P5 Illumina adapter (used in PCR2 for all samples).
+oIT_GJJ_2J,CAAGCAGAAGACGGCATACGAGATnnnnnnnnGTGACTGGAGTTCAGACGTGTGCTCTTC,Rev,Primer with the remaining part of the P7 Illumina adapter with an index barcode for demultiplexing used in PCR2. Barcode sequences are represented with 'n'. Barcodes were 8 nucleotides in length and were different for each sample (used in PC2).
+oIT272,ATCGCCTACCGTGACTTCGGATTCTATCGTGTTTCCCTAGCGGTGCAGAAACGCTGTA,Fwd,Amplifies the plasmid DNA of long exon rule experiments. Barcode 1
+oIT273,ATCGCCTACCGTGACTTCGGATTCTATCGTGTTTCCCTAAGGCATGCAAGCTTCAGAAC,Rev,Amplifies the plasmid DNA of long exon rule experiments. Barcode 1
+oIT274,ATCGCCTACCGTGACCTTGTCCAGGGTTTGTGTAACCTTGCGGTGCAGAAACGCTGTA,Fwd,Amplifies the plasmid DNA of long exon rule experiments. Barcode 2
+oIT275,ATCGCCTACCGTGACCTTGTCCAGGGTTTGTGTAACCTTAGGCATGCAAGCTTCAGAAC,Rev,Amplifies the plasmid DNA of long exon rule experiments. Barcode 2
+oIT276,ATCGCCTACCGTGACTTCTCGCAAAGGCAGAAAGTAGTCGCGGTGCAGAAACGCTGTA,Fwd,Amplifies the plasmid DNA of long exon rule experiments. Barcode 3
+oIT277,ATCGCCTACCGTGACTTCTCGCAAAGGCAGAAAGTAGTCAGGCATGCAAGCTTCAGAAC,Rev,Amplifies the plasmid DNA of long exon rule experiments. Barcode 3
+oIT330,ATCGCCTACCGTGACTTCGGATTCTATCGTGTTTCCCTACTGACTGTTCTCGAGGATCTG,Fwd,Amplifies the cDNA of long exon rule experiments. Barcode 1
+oIT331,ATCGCCTACCGTGACTTCGGATTCTATCGTGTTTCCCTAGATGCTGCTTCACCTAAGTTTG,Rev,Amplifies the cDNA of long exon rule experiments. Barcode 1
+oIT332,ATCGCCTACCGTGACCTTGTCCAGGGTTTGTGTAACCTTCTGACTGTTCTCGAGGATCTG,Fwd,Amplifies the cDNA of long exon rule experiments. Barcode 2
+oIT333,ATCGCCTACCGTGACCTTGTCCAGGGTTTGTGTAACCTTGATGCTGCTTCACCTAAGTTTG,Rev,Amplifies the cDNA of long exon rule experiments. Barcode 2
+oIT334,ATCGCCTACCGTGACTTCTCGCAAAGGCAGAAAGTAGTCCTGACTGTTCTCGAGGATCTG,Fwd,Amplifies the cDNA of long exon rule experiments. Barcode 3
+oIT335,ATCGCCTACCGTGACTTCTCGCAAAGGCAGAAAGTAGTCGATGCTGCTTCACCTAAGTTTG,Rev,Amplifies the cDNA of long exon rule experiments. Barcode 3
