@@ -24,6 +24,18 @@ POLICIES = (
         "b  Gene-level selection when intermediate calls are NMD-triggering",
     ),
 )
+POLICY_COLUMN_SUFFIXES = {
+    "evading_plus_intermediate": "intermediate_as_evading",
+    "triggering_plus_intermediate": "intermediate_as_triggering",
+}
+POLICY_STATISTIC_COLUMNS = (
+    "log_odds_t1",
+    "ci_lower_t1",
+    "ci_upper_t1",
+    "log_odds_t2",
+    "ci_lower_t2",
+    "ci_upper_t2",
+)
 DPI = 300
 
 
@@ -50,6 +62,38 @@ def load_policy_tables() -> dict[str, pd.DataFrame]:
             )
         tables[policy] = data.sort_values("log_odds_t1").reset_index(drop=True)
     return tables
+
+
+def add_policy_statistics(table: pd.DataFrame) -> pd.DataFrame:
+    """Append all-gene alternate intermediate-call statistics to Table S10 data."""
+    augmented = table.copy()
+    table_genes = set(table["gene_symbol"])
+
+    for policy, _ in POLICIES:
+        statistics_path = REVIEW_DIR / f"fig6e_{policy}_gene_statistics.csv"
+        statistics = pd.read_csv(statistics_path)
+        required_columns = {"gene_symbol", *POLICY_STATISTIC_COLUMNS}
+        missing_columns = required_columns.difference(statistics.columns)
+        if missing_columns:
+            raise ValueError(
+                f"{statistics_path} missing required columns: "
+                f"{sorted(missing_columns)}"
+            )
+        missing_genes = table_genes.difference(statistics["gene_symbol"])
+        if missing_genes:
+            raise ValueError(
+                f"{statistics_path} missing Table S10 genes: {sorted(missing_genes)}"
+            )
+
+        suffix = POLICY_COLUMN_SUFFIXES[policy]
+        renamed = statistics[["gene_symbol", *POLICY_STATISTIC_COLUMNS]].rename(
+            columns={column: f"{column}_{suffix}" for column in POLICY_STATISTIC_COLUMNS}
+        )
+        augmented = augmented.merge(
+            renamed, on="gene_symbol", how="left", validate="one_to_one"
+        )
+
+    return augmented
 
 
 def _plot_policy(axis, data: pd.DataFrame, title: str) -> None:

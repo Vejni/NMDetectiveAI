@@ -15,7 +15,7 @@ from NMD.manuscript.output import get_paths
 SCRIPT_NAME = "start_prox_genome_wide_clusters"
 N_EXAMPLES = 3
 DPI = 300
-MAX_LOGISTIC_GROWTH_RATE = 15.0
+MAX_LOGISTIC_GROWTH_RATE = 100.0
 SLOPE_BOUND_TOLERANCE = 1e-6
 
 

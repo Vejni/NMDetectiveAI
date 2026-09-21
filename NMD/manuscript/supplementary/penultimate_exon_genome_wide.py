@@ -41,7 +41,7 @@ EXAMPLE_GENES = ["BRCA2", "TP53"]  # Genes to show as examples\n\n# Colors\nMODE
 MIN_EXONS = 3  # Minimum number of coding exons required
 MIN_POINTS_FOR_FIT = 10  # Minimum points in penultimate exon to attempt fit
 PE_WINDOW_NT = 200  # Nucleotides upstream of last exon junction to analyze
-MAX_HILL_SLOPE = 20.0
+MAX_HILL_SLOPE = 100.0
 SLOPE_BOUND_TOLERANCE = 1e-6
 
 # Plot parameters
