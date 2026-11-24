@@ -18,7 +18,7 @@ from NMD.modeling.SequenceDataset import SequenceDataset
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.models.NMDetectiveB import NMDetectiveB
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
-from NMD.modeling.models.NMDetectiveBPlus import NMDetectiveBPlus
+from NMD.modeling.models.NMDetectiveBPlus import NMDetectiveBPlus, transcript_geometry
 from NMD.utils import collate_fn, load_model
 
 
@@ -107,32 +107,23 @@ def make_splits() -> Dict[str, pd.DataFrame]:
 def transcript_features(transcript, positions: np.ndarray) -> pd.DataFrame:
     """Calculate B and B+ geometry for transcript-coordinate PTC positions."""
     utr5_length = sum(len(interval) for interval in transcript.utr5s) if transcript.utr5s else 0
-    exon_bounds = []
-    cumulative = 0
-    for exon in transcript.exons:
-        exon_start = cumulative
-        cumulative += len(exon)
-        exon_bounds.append((exon_start, cumulative))
-    last_exon_start = exon_bounds[-1][0]
-    rows = []
-    for position in positions:
-        exon_start, exon_end = next(
-            bounds for bounds in exon_bounds if bounds[0] <= position < bounds[1]
-        )
-        in_last_exon = position >= last_exon_start
-        distance_to_final_junction = max(last_exon_start - position, 0)
-        rows.append({
-            "InLastExon": in_last_exon,
-            "DistanceToStart": min(position - utr5_length, 1000),
-            "ExonLength": exon_end - exon_start,
-            "50ntToLastEJ": not in_last_exon and distance_to_final_junction <= 55,
-            "gencode_v26_distance_from_translation_start_nt": position - utr5_length,
-            "gencode_v26_containing_transcript_exon_length_nt": exon_end - exon_start,
-            "gencode_v26_distance_to_exon_5prime_end_nt": position - exon_start,
-            "gencode_v26_distance_to_final_exon_exon_junction_nt": distance_to_final_junction,
-            "gencode_v26_downstream_coding_junction_count": int(not in_last_exon),
-        })
-    return pd.DataFrame(rows)
+    exon_lengths = [len(exon) for exon in transcript.exons]
+    positions = np.asarray(positions).astype(int)
+    exon_ends = np.cumsum(exon_lengths)
+    exon_index = np.searchsorted(exon_ends, positions, side="right")
+    last_exon_start = exon_ends[-2] if len(exon_ends) > 1 else 0
+    in_last_exon = exon_index == len(exon_lengths) - 1
+    b_plus = transcript_geometry(
+        exon_lengths,
+        utr5_length,
+        sum(len(cds) for cds in transcript.cdss),
+        positions,
+    )
+    return b_plus.assign(
+        DistanceToStart=np.minimum(positions - utr5_length, 1000),
+        ExonLength=np.asarray(exon_lengths)[exon_index],
+        **{"50ntToLastEJ": ~in_last_exon & (last_exon_start - positions <= 55)},
+    )
 
 
 def dms_curve_metrics(curve: pd.DataFrame, loess_fraction: float) -> pd.DataFrame:

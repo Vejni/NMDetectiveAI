@@ -10,12 +10,16 @@ NMDetective-AI is a deep learning model that predicts NMD efficiency for prematu
 ```
 ├── main.py                          <- CLI entry point (data preprocessing, training, manuscript figures)
 ├── models/
-│   └── NMDetectiveAI.pt             <- Trained model weights
+│   ├── NMDetectiveAI.pt             <- Trained NMDetective-AI weights
+│   └── NMDetectiveBPlus.json        <- Fitted NMDetective-B+ parameters
+│
+├── hub/                             <- Hugging Face model cards (NMDetective-AI, NMDetective-BPlus)
 │
 ├── NMD/                             <- Main Python package
 │   ├── config.py                    <- Paths, seeds, and global constants
 │   ├── utils.py                     <- Shared utilities
 │   ├── plots.py                     <- Plotting helpers
+│   ├── hub.py                       <- Export/upload models to the Hugging Face Hub
 │   │
 │   ├── data/                        <- Data preprocessing pipeline
 │   │   ├── data.py                  <- PTC dataset processing (TCGA, GTEx)
@@ -31,6 +35,7 @@ NMDetective-AI is a deep learning model that predicts NMD efficiency for prematu
 │   │   ├── TrainerConfig.py         <- Hyperparameters and training config
 │   │   ├── SequenceDataset.py       <- PyTorch dataset for 6-track sequences
 │   │   ├── predict.py               <- Inference / genome-wide prediction
+│   │   ├── predict_variant.py       <- Single-variant PTC predictions (AI and B+)
 │   │   ├── evaluation.py            <- Evaluation metrics
 │   │   └── sweep.py                 <- Hyperparameter sweep
 │   │
@@ -194,6 +199,104 @@ python main.py manuscript generate --fig Fig5
 # A single panel
 python main.py manuscript panel fig5d
 ```
+
+## Single-Variant Predictions
+
+`predict variant` scores individual PTC variants with NMDetective-AI and NMDetective-B+:
+
+```bash
+# Genomic coordinates (GRCh38, 1-based, forward-strand alleles)
+python main.py predict variant chr17:7674945:G:A
+
+# HGVS coding notation with a gene or transcript prefix; several at once
+python main.py predict variant TP53:c.586C>T BRCA1:c.68_69del ENST00000269305:c.1024C>T
+
+# Only the rule-based model (no GPU or Orthrus download needed)
+python main.py predict variant TP53:c.586C>T --model b-plus
+
+# A file of variants, all columns written to a table
+python main.py predict variant --input-file variants.tsv --output predictions.tsv
+```
+
+```text
+          variant gene_name     transcript_id   hgvs_c variant_type  ptc_codon_number  exon_number  exon_count  NMDetectiveAI  NMDetectiveBPlus NMDetectiveBPlus_rule status error
+chr17:7674945:G:A      TP53 ENST00000269305.8 c.586C>T     nonsense               196            6          11          0.759             0.513         baseline_mean     ok
+```
+
+**Variant notation**
+
+| Form | Example |
+|---|---|
+| genomic `chr:pos:ref:alt` | `chr17:7674945:G:A`, `17-7674945-G-A` |
+| VCF-style indel (anchor base allowed) | `chr17:43124027:ACT:A`, `chr17:7676069:-:C` |
+| HGVS c. substitution | `TP53:c.586C>T` |
+| HGVS c. del / dup / ins / delins | `BRCA1:c.68_69del`, `TP53:c.300dup`, `TP53:c.300_301insA`, `TP53:c.586_588delinsTAA` |
+
+HGVS variants need a gene or Ensembl transcript, either as a prefix (`TP53:`,
+`ENST00000269305:`) or through `--gene-name` / `--transcript-id`. Genomic variants
+can also take either option. Without one, every gene with a coding exon at that
+position is scored, using its MANE Select transcript, or the longest coding transcript
+when MANE is unavailable. This is the same rule the transcript profiles use.
+
+The input file is a TSV (or `.csv`) with a `variant` column and optional `gene_name`
+and `transcript_id` columns.
+
+**How the PTC is determined.** The variant is applied to the spliced mRNA, and the
+first in-frame stop codon of the mutant defines the PTC. For a nonsense SNV that is
+the mutated codon. For a frameshift it is the first stop in the new frame. Variants
+that leave the normal stop as the first stop (missense, synonymous), or that hit the
+start codon, the stop codon, the UTRs or splice sites (`c.586+1G>A`), are reported as
+`failed` with a reason. A reference allele that disagrees with GRCh38 is also rejected,
+as is a transcript whose annotated CDS is incomplete or has an in-frame stop before
+its end.
+
+- **NMDetective-AI** scores the six-track encoding of the full mutant mRNA. For SNVs
+  this is identical to the encoding used for the genome-wide tracks.
+- **NMDetective-B+** scores the PTC's position, using the feature definitions it was
+  fitted with. `NMDetectiveBPlus_rule` reports which rule applied (`last_exon_mean`,
+  `start_sigmoid`, `long_exon_surface`, `ejc_sigmoid`, `baseline_mean`).
+
+**Output columns** (`--output`): `variant`, `gene_name`, `transcript_id`,
+`transcript_selection`, `chrom`, `genomic_position`, `ref`, `alt` (genomic strand),
+`strand`, `hgvs_c`, `variant_type` (`nonsense`, `nonsense_mnv`, `frameshift`,
+`inframe_indel`), `ptc_cds_position` (1-based first base of the PTC codon),
+`ptc_codon_number`, `ptc_codon`, `cds_length`, `exon_number`, `exon_count`,
+`in_last_exon`, `distance_to_start_nt`, `distance_to_last_ejc_nt` (empty in the last
+coding exon), `ptc_exon_length_nt`, `NMDetectiveAI`, `NMDetectiveBPlus`,
+`NMDetectiveBPlus_rule`, `status`, `error`.
+
+**Score scale.** Both models predict normalized NMD efficiency. Canonical
+NMD-triggering PTCs average **+0.5** and last-exon PTCs average **−0.5**, and higher
+means stronger NMD.
+
+**Python API**
+
+```python
+from NMD.modeling.predict_variant import VariantPredictor
+
+predictor = VariantPredictor()                       # loads both models once
+predictor.predict("TP53:c.586C>T")                   # list of dicts, one per transcript
+predictor.predict("chr17:7674945:G:A", transcript_id="ENST00000269305")
+table = predictor.predict_many(["TP53:c.586C>T", "BRCA1:c.68_69del"])  # DataFrame
+```
+
+`VariantPredictor(models=["b-plus"])` skips loading NMDetective-AI. Model locations
+can be local files or Hugging Face repositories:
+`VariantPredictor(ai_model_path="hf://<namespace>/NMDetective-AI", b_plus_path="hf://<namespace>/NMDetective-BPlus")`.
+The CLI's `--ai-model-path` and `--b-plus-path` options accept the same values.
+
+### Publishing the models to Hugging Face
+
+Model cards live in `hub/`. Build the folders to publish (`out/hub/`), with the
+NMDetective-AI weights converted to `safetensors`, then upload each one:
+
+```bash
+python main.py hub export
+python main.py hub upload ai     --repo-id <namespace>/NMDetective-AI    --no-private
+python main.py hub upload b-plus --repo-id <namespace>/NMDetective-BPlus --no-private
+```
+
+Uploading needs a Hub token with write access (`huggingface-cli login`).
 
 ## Transcript-Wide Prediction Profiles
 

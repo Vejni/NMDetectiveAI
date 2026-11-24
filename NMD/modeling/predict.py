@@ -19,8 +19,10 @@ from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
 from NMD.utils import load_model, collate_fn
 from NMD.plots import plot_transcript_ptc_predictions
+from NMD.modeling.predict_variant import variant_command
 
 app = typer.Typer()
+app.command("variant")(variant_command)
 
 
 def _setup_model(config: TrainerConfig) -> tuple:

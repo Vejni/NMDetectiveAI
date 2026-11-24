@@ -6,7 +6,6 @@ predictions are written to BED. Predictions sharing a genomic nucleotide are
 averaged for the bedGraph and bigWig signal tracks.
 """
 
-import json
 import numpy as np
 import pandas as pd
 import subprocess
@@ -22,7 +21,7 @@ from loguru import logger
 from genome_kit import Genome
 
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
-from NMD.modeling.models.NMDetectiveBPlus import NMDetectiveBPlus
+from NMD.modeling.models.NMDetectiveBPlus import NMDetectiveBPlus, transcript_geometry
 from NMD.config import MODELS_DIR, GENCODE_VERSION, OUT_DIR, TABLES_DIR
 from NMD.data.transcripts import (
     create_six_track_encoding,
@@ -37,7 +36,7 @@ app = typer.Typer()
 
 # ── UCSC tool paths (may live outside the active conda env) ──────────────────
 _BEDGRAPH_TO_BIGWIG = shutil.which("bedGraphToBigWig") or "/home/mveiner/anaconda3/bin/bedGraphToBigWig"
-B_PLUS_PARAMETERS = TABLES_DIR / "analysis" / "nmdetective_b_plus" / "fitted_parameters.json"
+B_PLUS_PARAMETERS = MODELS_DIR / "NMDetectiveBPlus.json"
 OUTPUT_DIR = OUT_DIR / "predictions"
 MODEL_STEMS = {
     "ai": "NMDetectiveAI_stopgain_predictions",
@@ -78,32 +77,13 @@ def _setup_model(config: TrainerConfig):
 
 
 def _load_b_plus_model(parameters_path: Path = B_PLUS_PARAMETERS):
-    """Restore a fitted NMDetective-B+ model from its parameter artifact."""
+    """Restore a fitted NMDetective-B+ model from its parameter file."""
     if not parameters_path.exists():
         raise FileNotFoundError(
             f"NMDetective-B+ parameters not found at {parameters_path}. "
             "Run `python -m NMD.analysis.fit_nmdetective_b_plus` first."
         )
-    with open(parameters_path) as handle:
-        parameters = json.load(handle)
-
-    thresholds = parameters["routing_thresholds"]
-    model = NMDetectiveBPlus(
-        start_threshold_nt=thresholds["start_threshold_nt"],
-        long_exon_threshold_nt=thresholds["long_exon_threshold_nt"],
-        ejc_threshold_nt=thresholds["ejc_threshold_nt"],
-        ridge_penalty=parameters["ridge_penalty"],
-    )
-    model.training_leaf_counts_ = parameters["training_leaf_counts"]
-    model.leaf_means_ = parameters["leaf_means"]
-    model.start_parameters_ = parameters["start_sigmoid"]
-    model.long_exon_coefficients_ = {
-        name: parameters["long_exon_surface"][name]
-        for name in ("intercept", "log_excess_length", "attenuated_position")
-    }
-    model.ejc_parameters_ = parameters["ejc_sigmoid"]
-    model.is_fitted_ = True
-    return model
+    return NMDetectiveBPlus.load(parameters_path)
 
 
 def _predict_sequences_batched(model, sequences, device, batch_size=16):
@@ -240,29 +220,11 @@ def _process_transcript(transcript, model, device, gencode_version, batch_size):
 def _build_b_plus_features(transcript, n_codons):
     """Build fitted NMDetective-B+ geometry for each CDS codon start."""
     utr5_length = sum(len(interval) for interval in transcript.utr5s)
-    positions = utr5_length + np.arange(n_codons) * 3
-    exon_ends = np.cumsum([len(exon) for exon in transcript.exons])
-    exon_starts = np.concatenate(([0], exon_ends[:-1]))
-    exon_indices = np.searchsorted(exon_ends, positions, side="right")
-    last_exon_start = exon_starts[-1]
-    in_last_exon = positions >= last_exon_start
-    return pd.DataFrame(
-        {
-            "InLastExon": in_last_exon,
-            "gencode_v26_distance_from_translation_start_nt": (
-                positions - utr5_length
-            ),
-            "gencode_v26_containing_transcript_exon_length_nt": (
-                exon_ends[exon_indices] - exon_starts[exon_indices]
-            ),
-            "gencode_v26_distance_to_exon_5prime_end_nt": (
-                positions - exon_starts[exon_indices]
-            ),
-            "gencode_v26_distance_to_final_exon_exon_junction_nt": np.maximum(
-                last_exon_start - positions, 0
-            ),
-            "gencode_v26_downstream_coding_junction_count": (~in_last_exon).astype(int),
-        }
+    return transcript_geometry(
+        [len(exon) for exon in transcript.exons],
+        utr5_length,
+        sum(len(cds) for cds in transcript.cdss),
+        utr5_length + np.arange(n_codons) * 3,
     )
 
 

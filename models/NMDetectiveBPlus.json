@@ -1,0 +1,41 @@
+{
+  "routing_thresholds": {
+    "start_threshold_nt": 250.0,
+    "long_exon_threshold_nt": 407.0,
+    "ejc_threshold_nt": 100.0
+  },
+  "training_leaf_counts": {
+    "baseline_mean": 6103,
+    "last_exon_mean": 2619,
+    "long_exon_surface": 2065,
+    "start_sigmoid": 1643,
+    "ejc_sigmoid": 730
+  },
+  "leaf_means": {
+    "baseline_mean": 0.5132342784293178,
+    "last_exon_mean": -0.501678356432878,
+    "ejc_sigmoid": -0.03843843605501433,
+    "start_sigmoid": -0.1498571134025576,
+    "long_exon_surface": -0.10997994157041185
+  },
+  "start_sigmoid": {
+    "intercept": 0.17708540813121407,
+    "amplitude": -0.6033542984031439,
+    "midpoint_nt": 140.51837292438896,
+    "width_nt": 6.9210685812312684,
+    "optimizer_success": true
+  },
+  "long_exon_surface": {
+    "intercept": -0.14755147680729344,
+    "log_excess_length": -0.036488377631802904,
+    "attenuated_position": 0.22978101323650046
+  },
+  "ejc_sigmoid": {
+    "intercept": -0.4232303805077078,
+    "amplitude": 0.9566314686656441,
+    "midpoint_nt": 55.38807789799032,
+    "width_nt": 6.350367720350268,
+    "optimizer_success": true
+  },
+  "ridge_penalty": 1.0
+}

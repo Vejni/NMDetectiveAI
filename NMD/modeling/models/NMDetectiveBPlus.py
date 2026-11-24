@@ -1,10 +1,54 @@
 """Hierarchical, shape-aware decision tree for normalized NMD efficiency."""
 
-from typing import Dict, Tuple
+import json
+from pathlib import Path
+from typing import Dict, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
+
+
+def transcript_geometry(
+    exon_lengths: Sequence[int],
+    utr5_length: int,
+    cds_length: int,
+    positions: Sequence[int],
+) -> pd.DataFrame:
+    """NMDetective-B+ features for PTCs in one transcript.
+
+    Uses the definitions the model was fitted with
+    (``NMD.analysis.annotate_ptc_genomic_features``).
+
+    Args:
+        exon_lengths: Exon lengths in transcript (5'->3') order.
+        utr5_length: Length of the 5' UTR in the spliced mRNA.
+        cds_length: CDS length including the stop codon.
+        positions: 0-based mRNA positions of the first base of each PTC codon.
+    """
+    positions = np.asarray(positions, dtype=int)
+    lengths = np.asarray(exon_lengths, dtype=int)
+    ends = np.cumsum(lengths)
+    starts = ends - lengths
+    exon_index = np.searchsorted(ends, positions, side="right")
+    coding = np.flatnonzero((starts < utr5_length + cds_length) & (ends > utr5_length))
+    last_coding_exon = int(coding[-1])
+    # Final coding junction (CDS coordinate) minus the 1-based PTC CDS position.
+    final_junction = max(int(starts[last_coding_exon]), utr5_length)
+    return pd.DataFrame(
+        {
+            "InLastExon": exon_index == len(lengths) - 1,
+            "gencode_v26_distance_from_translation_start_nt": positions - utr5_length,
+            "gencode_v26_containing_transcript_exon_length_nt": lengths[exon_index],
+            "gencode_v26_distance_to_exon_5prime_end_nt": positions - starts[exon_index],
+            "gencode_v26_distance_to_final_exon_exon_junction_nt": (
+                final_junction - positions - 1
+            ),
+            "gencode_v26_downstream_coding_junction_count": np.maximum(
+                last_coding_exon - exon_index, 0
+            ),
+        }
+    )
 
 
 class NMDetectiveBPlus:
@@ -302,6 +346,56 @@ class NMDetectiveBPlus:
             },
             index=table.index,
         )
+
+    def to_parameters(self) -> Dict:
+        """Return the fitted model as a JSON-serialisable parameter dictionary."""
+        if not self.is_fitted_:
+            raise ValueError("Fit NMDetectiveBPlus before exporting parameters")
+        return {
+            "routing_thresholds": {
+                "start_threshold_nt": self.start_threshold_nt,
+                "long_exon_threshold_nt": self.long_exon_threshold_nt,
+                "ejc_threshold_nt": self.ejc_threshold_nt,
+            },
+            "training_leaf_counts": self.training_leaf_counts_,
+            "leaf_means": self.leaf_means_,
+            "start_sigmoid": self.start_parameters_,
+            "long_exon_surface": self.long_exon_coefficients_,
+            "ejc_sigmoid": self.ejc_parameters_,
+            "ridge_penalty": self.ridge_penalty,
+        }
+
+    @classmethod
+    def from_parameters(cls, parameters: Dict) -> "NMDetectiveBPlus":
+        """Restore a fitted model from ``to_parameters`` output."""
+        thresholds = parameters["routing_thresholds"]
+        model = cls(
+            start_threshold_nt=thresholds["start_threshold_nt"],
+            long_exon_threshold_nt=thresholds["long_exon_threshold_nt"],
+            ejc_threshold_nt=thresholds["ejc_threshold_nt"],
+            ridge_penalty=parameters["ridge_penalty"],
+        )
+        model.training_leaf_counts_ = parameters["training_leaf_counts"]
+        model.leaf_means_ = parameters["leaf_means"]
+        model.start_parameters_ = parameters["start_sigmoid"]
+        model.long_exon_coefficients_ = {
+            name: parameters["long_exon_surface"][name]
+            for name in ("intercept", "log_excess_length", "attenuated_position")
+        }
+        model.ejc_parameters_ = parameters["ejc_sigmoid"]
+        model.is_fitted_ = True
+        return model
+
+    @classmethod
+    def load(cls, path: Union[str, Path]) -> "NMDetectiveBPlus":
+        """Load a fitted model from a JSON parameter file."""
+        with open(path) as handle:
+            return cls.from_parameters(json.load(handle))
+
+    def save(self, path: Union[str, Path]) -> None:
+        """Write the fitted parameters to a JSON file."""
+        with open(path, "w") as handle:
+            json.dump(self.to_parameters(), handle, indent=2)
 
     def predict(self, table: pd.DataFrame) -> np.ndarray:
         """Predict normalized NMD efficiency."""
