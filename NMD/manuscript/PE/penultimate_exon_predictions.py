@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
-from scipy.ndimage import gaussian_filter1d
 from scipy import stats
 from loguru import logger
 from genome_kit import Genome
@@ -26,6 +25,7 @@ from NMD.config import (
     CONTRASTING_3_COLOURS,
     VAL_CHRS,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.predict import predict_transcript_ptcs
 from NMD.modeling.models.NMDetectiveA import NMDetectiveA
@@ -48,20 +48,13 @@ GENES = {
     "ATP7A": {"transcript_id": "ENST00000341514.10"},
 }
 DMS_MUTATION_INDEX_ADJUSTMENTS = {"BRCA1": 0, "ATP7A": -1}
-PLOT_TITLE = "NMDetective-AI predictions vs DMS observations in penultimate and last exon regions"
 MODEL_STOP_CODONS = ("TAG", "TAA", "TGA")
 MODEL_POINT_AGGREGATION = "median"  # Choose "mean" or "median" for the 4PL input.
-PLOT_ALL_STOP_TYPE_CROSSES = False  # False plots only the aggregated 4PL input points.
 SCALE_DMS_TO_MODEL = False
 
 # Plot parameters
-SMOOTHING_SIGMA = 0  # Gaussian smoothing sigma
-FIGURE_SIZE = (14, 7)  # Overall figure size
-DPI = 300
 MAX_NTS_LAST_EXON = 100  # Maximum nucleotides to show after last exon junction
-
-# Marker size for NMDetective-AI prediction scatter
-PRED_MARKER_SIZE = 40
+MAX_NTS_UPSTREAM = 200  # Nucleotides shown upstream of the last exon junction
 
 # Metric calculation mode
 COMPARE_AGAINST_DMS_LOESS = False
@@ -70,16 +63,12 @@ INCLUDE_NMDETECTIVE_A = False  # If True, include NMDetective-A predictions in t
 # Colors (using config COLOURS scheme)
 MODEL_AI_COLOR = CONTRASTING_3_COLOURS[2]  # '#022778' - dark blue
 MODEL_A_COLOR = COLOURS[0]  # '#fb731d' - orange
-MODEL_B_COLOR = CONTRASTING_3_COLOURS[0]  # '#2778ff' - blue
+MODEL_B_COLOR = CONTRASTING_3_COLOURS[0]  # '#ff9e9d' - pink
 PE_COLOR = COLOURS[1]  # '#fcbb01' - yellow/gold
 JUNCTION_COLOR = COLOURS[2]  # '#ff9e9d' - pink/red
 RULE_55NT_COLOR = COLOURS[2]  # Different from MODEL_A
-LOESS_COLOR = COLOURS[4]  # '#d6f3ff' - light blue
 TCGA_LOESS_COLOR = "darkgray"  # TCGA PTC LOESS curve
 TCGA_CI_COLOR = "lightgray"  # TCGA PTC confidence interval
-
-# Stop codon markers
-STOP_MARKERS = {"UAG": "o", "UAA": "s", "UGA": "^"}  # circle  # square  # triangle
 
 # ============================================================================
 # FUNCTIONS
@@ -588,431 +577,186 @@ def process_data(model_path: Path | str = MODEL_PATH):
     return df
 
 
+def _dms_loess(obs_df_plot):
+    """Median DMS value per position and its LOESS fit (frac 0.2)."""
+    grouped = obs_df_plot.groupby("ptc_position")["prediction"].median().reset_index()
+    positions = grouped["ptc_position"].values
+    values = grouped["prediction"].values
+    order = np.argsort(positions)
+    loess_result = lowess(values[order], positions[order], frac=0.2)
+    return positions, values, loess_result[:, 0], loess_result[:, 1]
+
+
+def _fit_4pl(pred_points, pe_start, pe_end):
+    """4PL fit to the NMDetective-AI points; x scaled to 0-1 over the plotted window."""
+    x_fit_input = pred_points["ptc_position"].values
+    y_fit_input = pred_points["prediction_ai"].values
+    if len(x_fit_input) < 5 or not np.isfinite(y_fit_input).all():
+        return None, None
+    x_range = float(pe_end - pe_start) if (pe_end - pe_start) != 0 else 1.0
+    x_fit_norm = (x_fit_input - pe_start) / x_range
+    a_lower = float(np.min(y_fit_input) - np.abs(np.min(y_fit_input)))
+    a_upper = float(np.max(y_fit_input) + np.abs(np.max(y_fit_input)))
+    popt, _ = curve_fit(
+        four_param_logistic,
+        x_fit_norm,
+        y_fit_input,
+        p0=[float(np.min(y_fit_input)), float(np.max(y_fit_input)), 0.5, 1.0],
+        bounds=([a_lower, a_lower, 1e-6, 0.01], [a_upper, a_upper, 1.0, 20.0]),
+        maxfev=20000,
+    )
+    return popt, x_range
+
+
+LABEL_RED = "#c94f5c"  # darker shade of JUNCTION_COLOR, for legible line labels
+
+
+def _equation_box(ax, numerator, c, b, d):
+    """4PL equation as a stacked fraction from plain 6/5 pt text (mathtext would shrink it below 5 pt)."""
+    from matplotlib.lines import Line2D
+    from matplotlib.offsetbox import AnchoredOffsetbox, DrawingArea, HPacker, TextArea, VPacker
+
+    def text(t, size=figstyle.BASE_PT, **kw):
+        return TextArea(t.replace("-", "\u2212"), textprops=dict(fontsize=size, **kw))
+
+    def minus(v):
+        return f"{v:.3g}".replace("-", "\u2212")
+
+    exponent = VPacker(children=[text(f"{b:.3g}", figstyle.SMALL_PT), DrawingArea(1, 2.0)], pad=0, sep=0)
+    denominator = HPacker(children=[text(f"1 + (x / {c:.3g})"), exponent], align="bottom", pad=0, sep=0.4)
+    denominator.set_figure(ax.figure)
+    renderer = ax.figure.canvas.get_renderer()
+    width = denominator.get_bbox(renderer).width / renderer.points_to_pixels(1.0) + 1
+    bar = DrawingArea(width, 0.8)
+    bar.add_artist(Line2D([0, width], [0.4, 0.4], color="black", lw=0.5))
+    fraction = VPacker(children=[text(f"{numerator:.3g}"), bar, denominator], align="center", pad=0, sep=1)
+    sign = "+" if d >= 0 else "\u2212"
+    equation = HPacker(children=[text("NMDeff", fontstyle="italic"), text(" \u2248 "), fraction,
+                                 text(f" {sign} {minus(abs(d))}")], align="center", pad=0, sep=0)
+    title = text("4PL fit (x: window position scaled to 0\u20131)", figstyle.SMALL_PT, fontweight="bold")
+    content = VPacker(children=[title, equation], align="left", pad=0, sep=2)
+    box = AnchoredOffsetbox(loc="lower left", child=content, pad=0.3, borderpad=0, frameon=True,
+                            bbox_to_anchor=(0.008, 0.04), bbox_transform=ax.transAxes)
+    box.patch.set_boxstyle("round,pad=0.2")
+    box.patch.set(facecolor="white", alpha=0.9, edgecolor=MODEL_AI_COLOR, linewidth=0.5)
+    box.set_zorder(8)
+    ax.add_artist(box)
+
+
 def plot_from_table(df):
-    """Generate plot from processed data table."""
+    """Fig. 2d (BRCA1) and 2e (ATP7A) at final size (180 x 78 mm)."""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
 
     logger.info("Generating plot from processed data...")
-    fig, axes = plt.subplots(2, 1, figsize=FIGURE_SIZE, sharex=False)
+    fig, axes = figstyle.figure("Fig2", "de", nrows=2)
     for idx, gene_name in enumerate(["BRCA1", "ATP7A"]):
+        ax = axes[idx]
         gene_df = df[df["gene"] == gene_name]
-
-        # Get predictions, observations, and genomic PTC data
         pred_df = gene_df[gene_df["data_type"] == "prediction"].sort_values("ptc_position")
         obs_df = gene_df[gene_df["data_type"] == "observation"].sort_values("ptc_position")
         genomic_ptc_df = gene_df[gene_df["data_type"] == "genomic_ptc"].sort_values("ptc_position")
         penultimate_junction = pred_df["penultimate_junction"].iloc[0]
 
-        # Determine plotting range (note: penultimate_junction is start of last exon)
-        pe_start = max(penultimate_junction - 200, pred_df["ptc_position"].min())
+        # Plotting window: 200 nt upstream to 100 nt downstream of the last exon junction
+        pe_start = max(penultimate_junction - MAX_NTS_UPSTREAM, pred_df["ptc_position"].min())
         pe_end = min(penultimate_junction + MAX_NTS_LAST_EXON, pred_df["ptc_position"].max())
-
-        # Filter to plotting range
-        pred_df_plot = pred_df[
-            (pred_df["ptc_position"] >= pe_start) & (pred_df["ptc_position"] <= pe_end)
-        ]
+        in_window = lambda d: d[(d["ptc_position"] >= pe_start) & (d["ptc_position"] <= pe_end)]
+        pred_df_plot = in_window(pred_df)
         pred_points = aggregate_model_predictions(pred_df_plot)
-        pred_crosses = pred_df_plot if PLOT_ALL_STOP_TYPE_CROSSES else pred_points
-        obs_df_plot = obs_df[
-            (obs_df["ptc_position"] >= pe_start) & (obs_df["ptc_position"] <= pe_end)
-        ]
-        genomic_ptc_plot = genomic_ptc_df[
-            (genomic_ptc_df["ptc_position"] >= pe_start)
-            & (genomic_ptc_df["ptc_position"] <= pe_end)
-        ]
+        obs_df_plot = in_window(obs_df)
+        genomic_ptc_plot = in_window(genomic_ptc_df)
 
-        # Apply smoothing to predictions (but not NMDetective-B which is a decision tree)
-        if SMOOTHING_SIGMA > 0:
-            predictions_ai_smooth = gaussian_filter1d(
-                pred_points["prediction_ai"].values, sigma=SMOOTHING_SIGMA
-            )
-            if INCLUDE_NMDETECTIVE_A:
-                predictions_a_smooth = gaussian_filter1d(
-                    pred_points["prediction_a"].values, sigma=SMOOTHING_SIGMA
-                )
-        else:
-            predictions_ai_smooth = pred_points["prediction_ai"].values
-            if INCLUDE_NMDETECTIVE_A:
-                predictions_a_smooth = pred_df_plot["prediction_a"].values
-        predictions_b_smooth = pred_points["prediction_b"].values
-
-        ax = axes[idx]
-
-        # TCGA genomic PTC points removed from plot (kept LOESS curve and CI)
-
-        # Fit and plot LOESS with CI for genomic PTCs
-        tcga_positions = genomic_ptc_plot["ptc_position"].values
-        tcga_values = genomic_ptc_plot["prediction"].values
-
+        # TCGA background: LOESS fit with bootstrap 95% CI
         x_smooth, y_smooth, y_lower, y_upper = compute_loess_with_ci(
-            tcga_positions, tcga_values, frac=0.2, n_bootstrap=100
+            genomic_ptc_plot["ptc_position"].values, genomic_ptc_plot["prediction"].values,
+            frac=0.2, n_bootstrap=100,
         )
+        ax.fill_between(x_smooth, y_lower, y_upper, color=TCGA_CI_COLOR, alpha=0.5, lw=0, zorder=2)
+        ax.plot(x_smooth, y_smooth, color=TCGA_LOESS_COLOR, lw=1.0, alpha=0.8, zorder=2)
 
-        # Plot confidence interval as filled area
-        ax.fill_between(
-            x_smooth,
-            y_lower,
-            y_upper,
-            color=TCGA_CI_COLOR,
-            alpha=0.5,
-            label="TCGA LOESS 95% CI",
-            zorder=2,
-        )
+        ax.scatter(pred_points["ptc_position"], pred_points["prediction_ai"], color=MODEL_AI_COLOR,
+                   s=6, alpha=0.6, marker="x", linewidths=0.5, zorder=5)
+        ax.plot(pred_points["ptc_position"], pred_points["prediction_b"], color=MODEL_B_COLOR,
+                lw=0.9, alpha=0.9, linestyle=":", zorder=3)
+        ax.scatter(obs_df_plot["ptc_position"], obs_df_plot["prediction"], c=PE_COLOR, s=5, alpha=0.8,
+                   marker="o", edgecolors="white", linewidths=0.2, zorder=4)
 
-        # Plot LOESS curve
-        ax.plot(
-            x_smooth,
-            y_smooth,
-            color=TCGA_LOESS_COLOR,
-            linewidth=2.5,
-            linestyle="-",
-            alpha=0.8,
-            zorder=2,
-        )
+        obs_positions, obs_values, dms_loess_x, dms_loess_y = _dms_loess(obs_df_plot)
+        ax.plot(dms_loess_x, dms_loess_y, color=PE_COLOR, lw=1.2, alpha=0.9, zorder=6)
 
-        # Plot NMDetective-AI predictions as scatter (lower alpha for clarity)
-        ax.scatter(
-            pred_crosses["ptc_position"],
-            pred_crosses["prediction_ai"],
-            color=MODEL_AI_COLOR,
-            s=PRED_MARKER_SIZE,
-            alpha=0.6,
-            marker="x",
-            zorder=5,
-        )
-
-        if INCLUDE_NMDETECTIVE_A:
-            ax.plot(
-                pred_points["ptc_position"],
-                predictions_a_smooth,
-                color=MODEL_A_COLOR,
-                linewidth=2.5,
-                alpha=0.9,
-                linestyle="--",
-                zorder=4,
-            )
-
-        ax.plot(
-            pred_points["ptc_position"],
-            predictions_b_smooth,
-            color=MODEL_B_COLOR,
-            linewidth=2.5,
-            alpha=0.9,
-            linestyle=":",
-            zorder=3,
-        )
-
-        # Plot PE observations (all stop types together)
-        ax.scatter(
-            obs_df_plot["ptc_position"],
-            obs_df_plot["prediction"],
-            c=PE_COLOR,
-            s=50,
-            alpha=0.8,
-            label="DMS observations",
-            marker="o",
-            edgecolors="white",
-            linewidths=0.5,
-            zorder=4,
-        )
-
-        # Group by position and take median to handle multiple stop types at same position
-        obs_grouped = obs_df_plot.groupby("ptc_position")["prediction"].median().reset_index()
-        obs_positions_unique = obs_grouped["ptc_position"].values
-        obs_values_unique = obs_grouped["prediction"].values
-
-        # Sort by position for LOESS
-        sort_idx = np.argsort(obs_positions_unique)
-        obs_positions_sorted = obs_positions_unique[sort_idx]
-        obs_values_sorted = obs_values_unique[sort_idx]
-
-        # Apply LOESS smoothing (frac controls smoothing, smaller = less smooth)
-        # Reduced window size for DMS LOESS to tighten the fit
-        loess_result = lowess(obs_values_sorted, obs_positions_sorted, frac=0.2)
-        dms_loess_positions = loess_result[:, 0]
-        dms_loess_values = loess_result[:, 1]
-        ax.plot(
-            dms_loess_positions,
-            dms_loess_values,
-            color=PE_COLOR,
-            linewidth=3,
-            linestyle="-",
-            alpha=0.9,
-            zorder=6,
-        )
-
-        # Calculate correlations for models (using unique observations)
-        pred_ai_at_obs = np.interp(
-            obs_positions_unique,
-            pred_points["ptc_position"].values,
-            pred_points["prediction_ai"].values,
-        )
-        pred_b_at_obs = np.interp(
-            obs_positions_unique,
-            pred_points["ptc_position"].values,
-            pred_points["prediction_b"].values,
-        )
-
-        if INCLUDE_NMDETECTIVE_A:
-            pred_a_at_obs = np.interp(
-                obs_positions_unique,
-                pred_df_plot["ptc_position"].values,
-                pred_df_plot["prediction_a"].values,
-            )
-
-        # Use raw DMS for rank agreement and the LOESS curve for scale-free shape agreement.
-        if COMPARE_AGAINST_DMS_LOESS:
-            # Interpolate DMS LOESS at observation positions
-            dms_target = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
-        else:
-            # Use raw DMS observations (median by position)
-            dms_target = obs_values_unique
-
+        # Agreement metrics, at the unique DMS positions
+        pred_ai_at_obs = np.interp(obs_positions, pred_points["ptc_position"].values, pred_points["prediction_ai"].values)
+        pred_b_at_obs = np.interp(obs_positions, pred_points["ptc_position"].values, pred_points["prediction_b"].values)
+        dms_target = (np.interp(obs_positions, dms_loess_x, dms_loess_y) if COMPARE_AGAINST_DMS_LOESS
+                      else obs_values)
+        dms_loess_at_obs = np.interp(obs_positions, dms_loess_x, dms_loess_y)
+        dms_loess_r_squared = 1 - np.sum((obs_values - dms_loess_at_obs) ** 2) / np.sum(
+            (obs_values - np.mean(obs_values)) ** 2)
         corr_ai = stats.spearmanr(pred_ai_at_obs, dms_target)[0]
         corr_b = stats.spearmanr(pred_b_at_obs, dms_target)[0]
-
-        dms_loess_at_obs = np.interp(obs_positions_unique, dms_loess_positions, dms_loess_values)
-        dms_residual_sum_squares = np.sum((obs_values_unique - dms_loess_at_obs) ** 2)
-        dms_total_sum_squares = np.sum(
-            (obs_values_unique - np.mean(obs_values_unique)) ** 2
-        )
-        dms_loess_r_squared = 1 - dms_residual_sum_squares / dms_total_sum_squares
         shape_r2_ai = stats.pearsonr(pred_ai_at_obs, dms_loess_at_obs)[0] ** 2
         shape_r2_b = stats.pearsonr(pred_b_at_obs, dms_loess_at_obs)[0] ** 2
+        tcga_at_obs = np.interp(obs_positions, x_smooth, y_smooth)
+        corr_tcga = stats.spearmanr(tcga_at_obs, dms_target)[0]
+        shape_r2_tcga = stats.pearsonr(tcga_at_obs, dms_loess_at_obs)[0] ** 2
 
-        if INCLUDE_NMDETECTIVE_A:
-            corr_a = stats.spearmanr(pred_a_at_obs, dms_target)[0]
-            shape_r2_a = stats.pearsonr(pred_a_at_obs, dms_loess_at_obs)[0] ** 2
-
-        # Calculate correlation between TCGA LOESS and DMS
-        # Interpolate TCGA LOESS at DMS positions
-        tcga_loess_at_dms = np.interp(obs_positions_unique, x_smooth, y_smooth)
-        corr_tcga_dms = stats.spearmanr(tcga_loess_at_dms, dms_target)[0]
-        shape_r2_tcga_dms = stats.pearsonr(tcga_loess_at_dms, dms_loess_at_obs)[0] ** 2
-
-        # Fit 4-parameter logistic (4PL) to NMDetective-AI predictions and evaluate vs DMS
         sigmoid_label = None
-        popt_sig = None
         try:
-            x_fit_input = pred_points["ptc_position"].values
-            y_fit_input = pred_points["prediction_ai"].values
-            # Require enough points to fit
-            if len(x_fit_input) >= 5 and np.isfinite(y_fit_input).all():
-                # Normalize x to [0,1] for numerically stable fitting
-                x_range = float(pe_end - pe_start) if (pe_end - pe_start) != 0 else 1.0
-                x_fit_norm = (x_fit_input - pe_start) / x_range
-
-                a0 = float(np.min(y_fit_input))
-                d0 = float(np.max(y_fit_input))
-                c0 = 0.5  # inflection roughly in middle of normalized range
-                b0 = 1.0
-
-                # Constrain parameters for stability: c in (0,1], b positive
-                a_lower = float(np.min(y_fit_input) - np.abs(np.min(y_fit_input)))
-                a_upper = float(np.max(y_fit_input) + np.abs(np.max(y_fit_input)))
-                d_lower = a_lower
-                d_upper = a_upper
-                bounds_lower = [a_lower, d_lower, 1e-6, 0.01]
-                bounds_upper = [a_upper, d_upper, 1.0, 20.0]
-                popt, _ = curve_fit(
-                    four_param_logistic,
-                    x_fit_norm,
-                    y_fit_input,
-                    p0=[a0, d0, c0, b0],
-                    bounds=(bounds_lower, bounds_upper),
-                    maxfev=20000,
-                )
-                popt_sig = popt
-
-                # Generate sigmoid on normalized x and map back to absolute positions for plotting
-                x_sig_norm = np.linspace(0.0, 1.0, 300)
-                y_sig = four_param_logistic(x_sig_norm, *popt)
-                x_sig = pe_start + x_sig_norm * x_range
-                ax.plot(
-                    x_sig,
-                    y_sig,
-                    color=MODEL_AI_COLOR,
-                    linewidth=2.5,
-                    linestyle="-",
-                    alpha=0.95,
-                    zorder=4,
-                )
-
-                # Interpolate sigmoid at observation positions (use normalized obs positions)
-                obs_norm = (obs_positions_unique - pe_start) / x_range
-                sig_at_obs = np.interp(obs_norm, x_sig_norm, y_sig)
-                corr_sig = stats.spearmanr(sig_at_obs, dms_target)[0]
-                shape_r2_sig = stats.pearsonr(sig_at_obs, dms_loess_at_obs)[0] ** 2
-                sigmoid_label = f"NMDetective-4PL (ρ={corr_sig:.3f}, shape r²={shape_r2_sig:.3f})"
-        except Exception as e:
+            popt_sig, x_range = _fit_4pl(pred_points, pe_start, pe_end)
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Sigmoid fit failed for {gene_name}: {e}")
-            sigmoid_label = None
-
-        # If sigmoid fit succeeded, show formula and parameters in a textbox
+            popt_sig = None
         if popt_sig is not None:
+            x_sig_norm = np.linspace(0.0, 1.0, 300)
+            y_sig = four_param_logistic(x_sig_norm, *popt_sig)
+            ax.plot(pe_start + x_sig_norm * x_range, y_sig, color=MODEL_AI_COLOR, lw=1.0, alpha=0.95, zorder=4)
+            sig_at_obs = np.interp((obs_positions - pe_start) / x_range, x_sig_norm, y_sig)
+            corr_sig = stats.spearmanr(sig_at_obs, dms_target)[0]
+            shape_r2_sig = stats.pearsonr(sig_at_obs, dms_loess_at_obs)[0] ** 2
+            sigmoid_label = f"NMDetective-AI 4PL fit (ρ = {corr_sig:.3f}, shape r² = {shape_r2_sig:.3f})"
+
             a_val, d_val, c_val, b_val = popt_sig
-            # Build LaTeX-rendered equation with parameter values embedded (values reflect normalized x)
-            numerator = f"{a_val:.3g} {d_val:.3g}"
-            denominator = f"1 + (x / {c_val:.3g})^{{{b_val:.3g}}}"
-            param_text = (
-                f"$NMDeff \\approx \\frac{{{{{numerator}}}}}{{{{{denominator}}}}} {d_val:.3g}$"
-            )
-            # Add title above the equation box
-            ax.text(
-                0.02,
-                0.17,
-                "4PL Fit Equation",
-                transform=ax.transAxes,
-                fontsize=10,
-                verticalalignment="bottom",
-                horizontalalignment="left",
-                fontweight="bold",
-            )
-            ax.text(
-                0.02,
-                0.02,
-                param_text,
-                transform=ax.transAxes,
-                fontsize=13,
-                verticalalignment="bottom",
-                horizontalalignment="left",
-                bbox=dict(
-                    boxstyle="round", facecolor="white", alpha=0.9, edgecolor=MODEL_AI_COLOR
-                ),
-            )
+            # y = d + (a - d) / (1 + (x / c)^b); the numerator is printed as its value, a - d
+            _equation_box(ax, a_val - d_val, c_val, b_val, d_val)
 
-        # Add reference lines
-        ax.axvline(
-            x=penultimate_junction,
-            color=JUNCTION_COLOR,
-            linestyle="-",
-            alpha=0.8,
-            linewidth=2,
-            label="Last exon junction",
-            zorder=1,
-        )
-        ax.axvline(
-            x=penultimate_junction - 55,
-            color=RULE_55NT_COLOR,
-            linestyle="--",
-            alpha=0.8,
-            linewidth=1.5,
-            label="55nt threshold",
-            zorder=1,
-        )
+        # Reference lines and their labels
+        ax.axvline(penultimate_junction, color=JUNCTION_COLOR, ls="-", alpha=0.8, lw=0.8, zorder=1)
+        ax.axvline(penultimate_junction - 55, color=RULE_55NT_COLOR, ls="--", alpha=0.8, lw=0.7, zorder=1)
+        ax.text(penultimate_junction - 2, 1.12, "Last exon junction", fontsize=figstyle.SMALL_PT,
+                color=LABEL_RED, ha="right", va="top")
+        ax.text(penultimate_junction - 57, 1.12, "55 nt threshold", fontsize=figstyle.SMALL_PT,
+                color=LABEL_RED, ha="right", va="top")
+        ax.text(0.008, 0.97, gene_name, transform=ax.transAxes, fontsize=figstyle.TITLE_PT,
+                fontweight="bold", fontstyle="italic", ha="left", va="top")
 
-        # Add text annotations for reference lines
-        ax.text(
-            penultimate_junction + 3,
-            1,
-            "Last exon\njunction",
-            fontsize=8,
-            color=JUNCTION_COLOR,
-            ha="left",
-            va="top",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8, edgecolor="none"),
-        )
-        ax.text(
-            penultimate_junction - 33,
-            1,
-            "55nt threshold",
-            fontsize=8,
-            color=RULE_55NT_COLOR,
-            ha="right",
-            va="top",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8, edgecolor="none"),
-        )
-
-        # Styling
-        ax.set_xlabel("PTC position in transcript nucleotides", fontsize=12, fontweight="bold")
-        ax.set_ylabel("NMD efficiency", fontsize=12, fontweight="bold")
-        ax.set_title(f"{PLOT_TITLE}: {gene_name}", fontsize=12, fontweight="bold")
-        ax.grid(True, alpha=0.3, linewidth=0.5)
-
-        # Create custom legend with correlations
-        from matplotlib.lines import Line2D
-
-        legend_elements = [
-            Line2D(
-                [0],
-                [0],
-                marker="x",
-                color=MODEL_AI_COLOR,
-                markerfacecolor=MODEL_AI_COLOR,
-                markersize=8,
-                linestyle="None",
-                label=(
-                    f"NMDetective-AI {MODEL_POINT_AGGREGATION} "
-                    f"(ρ={corr_ai:.3f}, shape r²={shape_r2_ai:.3f})"
-                ),
-            ),
-        ]
-
-        if INCLUDE_NMDETECTIVE_A:
-            legend_elements.append(
-                Line2D(
-                    [0],
-                    [0],
-                    color=MODEL_A_COLOR,
-                    linewidth=2.5,
-                    linestyle="--",
-                    label=f"NMDetective-A (ρ={corr_a:.3f}, shape r²={shape_r2_a:.3f})",
-                )
-            )
-
-        legend_elements.extend(
-            [
-                Line2D(
-                    [0],
-                    [0],
-                    color=MODEL_B_COLOR,
-                    linewidth=2.5,
-                    linestyle=":",
-                    label=f"NMDetective-B (ρ={corr_b:.3f}, shape r²={shape_r2_b:.3f})",
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color=TCGA_LOESS_COLOR,
-                    linewidth=2.5,
-                    label=f"TCGA LOESS fit (ρ={corr_tcga_dms:.3f}, shape r²={shape_r2_tcga_dms:.3f})",
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color=PE_COLOR,
-                    linewidth=3,
-                    label=f"DMS LOESS fit ($R^2$={dms_loess_r_squared:.3f})",
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    marker="o",
-                    color="w",
-                    markerfacecolor=PE_COLOR,
-                    markersize=8,
-                    label="DMS observations",
-                ),
-            ]
-        )
-        # Insert sigmoid legend entry next to AI if fitted
-        if sigmoid_label is not None:
-            legend_elements.insert(
-                1,
-                Line2D(
-                    [0],
-                    [0],
-                    color=MODEL_AI_COLOR,
-                    linewidth=2.5,
-                    linestyle="-",
-                    label=sigmoid_label,
-                ),
-            )
-
-        ax.legend(handles=legend_elements, fontsize=9, loc="upper right", framealpha=0.9)
+        ax.set_xlabel("PTC position in transcript (nt)")
+        ax.set_ylabel("NMD efficiency")
+        ax.grid(True, alpha=0.3)
         ax.set_ylim(-1.2, 1.2)
         ax.set_xlim(pe_start, pe_end)
 
-    plt.tight_layout()
+        handles = [
+            Line2D([0], [0], marker="x", color=MODEL_AI_COLOR, ms=3, mew=0.6, ls="None",
+                   label=f"NMDetective-AI (ρ = {corr_ai:.3f}, shape r² = {shape_r2_ai:.3f})"),
+        ]
+        if sigmoid_label is not None:
+            handles.append(Line2D([0], [0], color=MODEL_AI_COLOR, lw=1.0, label=sigmoid_label))
+        handles += [
+            Line2D([0], [0], color=MODEL_B_COLOR, lw=0.9, ls=":",
+                   label=f"NMDetective-B (refit) (ρ = {corr_b:.3f}, shape r² = {shape_r2_b:.3f})"),
+            (Line2D([0], [0], color=TCGA_LOESS_COLOR, lw=1.0),
+             Patch(facecolor=TCGA_CI_COLOR, alpha=0.5)),
+            Line2D([0], [0], color=PE_COLOR, lw=1.2, label=f"DMS LOESS fit (R² = {dms_loess_r_squared:.3f})"),
+            Line2D([0], [0], marker="o", color="w", markerfacecolor=PE_COLOR, ms=3,
+                   label="DMS observations"),
+        ]
+        labels = [h.get_label() if not isinstance(h, tuple) else
+                  f"TCGA LOESS fit ± 95% CI (ρ = {corr_tcga:.3f}, shape r² = {shape_r2_tcga:.3f})"
+                  for h in handles]
+        handles = [(h[1], h[0]) if isinstance(h, tuple) else h for h in handles]
+        ax.legend(handles, labels, loc="upper right", frameon=True, framealpha=0.9, edgecolor="0.8",
+                  fancybox=False, handlelength=1.8, borderaxespad=0.2, labelspacing=0.2)
 
     return fig
 
@@ -1057,11 +801,8 @@ def main(
         logger.info(f"Source data saved to {paths.source_data}")
 
     # Generate and save figure
-    fig = plot_from_table(df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
+    pdf = figstyle.save(plot_from_table(df), "Fig2", "de")
+    logger.info(f"Figure saved to {pdf}")
 
     logger.success("Penultimate exon predictions complete!")
 

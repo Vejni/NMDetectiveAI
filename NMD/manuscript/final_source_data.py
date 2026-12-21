@@ -51,7 +51,52 @@ def fig1() -> dict[str, pd.DataFrame]:
     }
 
 
-BUILDERS = {"Fig1": fig1}
+def _fig2_window(sheet: pd.DataFrame) -> pd.DataFrame:
+    """Fig. 2d-e rows inside the plotted window (200 nt upstream to 100 nt downstream of the junction)."""
+    junction = sheet["penultimate_junction"].iloc[0]
+    keep = sheet["ptc_position"].between(junction - 200, junction + 100)
+    return sheet[keep].drop(columns=["prediction_b"]).assign(
+        prediction_b_refit=sheet.loc[keep, "prediction_b"])
+
+
+def fig2() -> dict[str, pd.DataFrame]:
+    from NMD.config import MANUSCRIPT_TABLES_DIR
+    from NMD.manuscript.PE.dms_schematics import library_counts
+
+    src = SRC / "Fig2"
+    counts = library_counts()
+    analysed = counts["analysed"]
+    libraries = pd.DataFrame([
+        {"Library": "Penultimate exon", "PTCs sequenced": counts["pe_total"], "PTCs analysed": analysed["pe_total"],
+         "Genes": counts["pe_genes"], "Exon lengths": None},
+        {"Library": "Long exon (BRCA1)", "PTCs sequenced": counts["le_total"], "PTCs analysed": analysed["le_total"],
+         "Genes": 1, "Exon lengths": counts["le_lengths"]},
+        {"Library": "Start proximal", "PTCs sequenced": counts["sp_total"], "PTCs analysed": analysed["sp_total"],
+         "Genes": f'{counts["sp_genes"]} sequenced, {analysed["sp_genes"]} analysed', "Exon lengths": None},
+    ])
+    minigenes = pd.DataFrame([{"Minigene": gene, "PTCs sequenced": n, "PTCs analysed": analysed["pe_per_gene"][gene]}
+                              for gene, n in sorted(counts["pe_per_gene"].items())])
+    de = pd.read_excel(src / "Fig2de.xlsx", sheet_name=None)
+    fits = pd.read_csv(MANUSCRIPT_TABLES_DIR / "penultimate_exon_fits.csv")
+    g = pd.read_excel(src / "Fig2g.xlsx", sheet_name=None)
+    band = g["ci_bounds"].rename(columns={"lower_ci": "percentile_2.5", "upper_ci": "percentile_97.5"})
+    curves = pd.concat([g[f"{gene}_curve"].assign(gene=gene) for gene in ("PTEN", "TP53", "BRCA2")])
+    params = fits[fits.gene_name.isin(["PTEN", "TP53", "BRCA2"])][
+        ["gene_name", "transcript_id", "a", "d", "c", "c_absolute", "b", "r2", "x_min", "x_max"]
+    ].rename(columns={"a": "MAX", "d": "MIN", "c": "I_scaled", "c_absolute": "I_nt", "b": "ER"})
+    return {
+        "Fig2b": libraries,
+        "Fig2c": minigenes,
+        "Fig2d": _fig2_window(de["Panel_A_BRCA1"]),
+        "Fig2e": _fig2_window(de["Panel_B_ATP7A"]),
+        "Fig2f": fits[["gene_name", "transcript_id", "r2"]],
+        "Fig2g_band": band,
+        "Fig2g_curves": curves[["gene", "position", "prediction"]],
+        "Fig2g_parameters": params,
+    }
+
+
+BUILDERS = {"Fig1": fig1, "Fig2": fig2}
 
 
 def main(figure: str):

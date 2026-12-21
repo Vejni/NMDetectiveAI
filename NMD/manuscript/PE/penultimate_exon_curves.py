@@ -8,7 +8,6 @@ from last exon junction, with fitted logistic curves for 3 highlighted genes.
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from loguru import logger
 from pathlib import Path
 from genome_kit import Genome
@@ -22,6 +21,7 @@ from NMD.config import (
     CONTRASTING_3_COLOURS,
     GENCODE_VERSION,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 # ============================================================================
@@ -45,14 +45,12 @@ PE_WINDOW_START = -199  # Start of window (nt from junction)
 PE_WINDOW_END = -1  # End of window (at junction)
 
 # Plot parameters
-FIGURE_SIZE = (10, 5.5)
-DPI = 300
 CI_LEVEL = 0.95  # 95% confidence interval
 CI_COLOR = 'lightgray'
 CI_ALPHA = 0.5
 MEDIAN_COLOR = 'black'
-MEDIAN_LINEWIDTH = 2
-CURVE_LINEWIDTH = 2.5
+MEDIAN_LINEWIDTH = 0.8
+CURVE_LINEWIDTH = 1.0
 JUNCTION_COLOR = COLOURS[2]  # Pink/red
 RULE_55NT_COLOR = COLOURS[2]  # Same as junction
 
@@ -291,116 +289,66 @@ def load_gene_fit_params(gene_name):
     }
 
 
+def _signed(text):
+    """Typographic minus signs in labels."""
+    return text.replace("-", "\u2212")
+
+
 def plot_pe_curves_with_ci(df_ci, highlighted_genes):
     """
-    Plot confidence interval and highlighted gene curves.
-    
+    Plot the genome-wide prediction range and the 4PL curves of highlighted genes.
+
     Args:
-        df_ci: DataFrame with CI bounds
+        df_ci: DataFrame with position, median, lower_ci, upper_ci (2.5th/97.5th percentiles)
         highlighted_genes: List of gene names to plot
-    
+
     Returns:
         matplotlib figure and dict with data for export
     """
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    
-    # Plot CI band
-    ax.fill_between(
-        df_ci['position'],
-        df_ci['lower_ci'],
-        df_ci['upper_ci'],
-        color=CI_COLOR,
-        alpha=CI_ALPHA,
-        label=f'{int(CI_LEVEL*100)}% CI (all genes)'
-    )
-    
-    # Plot median line
-    ax.plot(
-        df_ci['position'],
-        df_ci['median'],
-        color=MEDIAN_COLOR,
-        linewidth=MEDIAN_LINEWIDTH,
-        linestyle='--',
-        label='Median',
-        zorder=3
-    )
-    
-    # Plot fitted curves for highlighted genes
+    fig, ax = figstyle.figure("Fig2", "g")
+
+    # Central 95% of penultimate-exon predictions across all genes (percentile band, not a CI)
+    ax.fill_between(df_ci['position'], df_ci['lower_ci'], df_ci['upper_ci'], color=CI_COLOR,
+                    alpha=CI_ALPHA, lw=0, label=f'Central {int(CI_LEVEL * 100)}%, all genes')
+    ax.plot(df_ci['position'], df_ci['median'], color=MEDIAN_COLOR, linewidth=MEDIAN_LINEWIDTH,
+            linestyle='--', label='Median, all genes', zorder=3)
+
     gene_curves = {}
     for gene in highlighted_genes:
         params = load_gene_fit_params(gene)
-        
         if params is None:
             continue
-        
-        # Generate curve from fitted parameters
-        # Need to reconstruct the positions based on x_min and x_max
-        x_min = params['x_min']
-        x_max = params['x_max']
-        x_range = x_max - x_min
-        
-        # Create x values in the original coordinate space
+        x_min, x_max = params['x_min'], params['x_max']
         x_positions = np.linspace(x_min, x_max, 200)
-        
-        # Normalize x for the 4PL function (as was done during fitting)
-        x_norm = (x_positions - x_min) / x_range
-        
-        # Calculate y values
-        y_values = four_param_logistic(
-            x_norm,
-            params['a'],
-            params['d'],
-            params['c'],
-            params['b']
-        )
-        
-        # Plot
-        color = GENE_COLORS.get(gene, COLOURS[0])
+        x_norm = (x_positions - x_min) / (x_max - x_min)  # as during fitting
+        y_values = four_param_logistic(x_norm, params['a'], params['d'], params['c'], params['b'])
         ax.plot(
-            x_positions,
-            y_values,
-            color=color,
-            linewidth=CURVE_LINEWIDTH,
-            label=(
-                f'{gene} (a={params["a"]:.2f}, d={params["d"]:.2f}, '
-                f'c={params["c_absolute"]:.0f} nt, b={params["b"]:.1f})'
-            ),
-            zorder=4
+            x_positions, y_values, color=GENE_COLORS.get(gene, COLOURS[0]), linewidth=CURVE_LINEWIDTH,
+            label=_signed(f'{gene} ({params["a"]:.2f}, {params["d"]:.2f}, '
+                          f'{params["c_absolute"]:.0f} nt, {params["b"]:.1f})'),
+            zorder=4,
         )
-        
-        # Store for export
-        gene_curves[gene] = pd.DataFrame({
-            'position': x_positions,
-            'prediction': y_values
-        })
-    
-    # Add vertical lines for junction and 55nt rule
-    ax.axvline(0, color=JUNCTION_COLOR, linestyle='--', linewidth=2, 
-               alpha=0.8, label='Last exon junction', zorder=2)
-    ax.axvline(-55, color=RULE_55NT_COLOR, linestyle=':', linewidth=2,
-               alpha=0.8, label='55 nt rule', zorder=2)
-    
-    # Labels and formatting
-    ax.set_xlabel('Distance from last exon junction (nt)', fontsize=16, fontweight='bold')
-    ax.set_ylabel('Predicted NMD efficiency', fontsize=16, fontweight='bold')
+        gene_curves[gene] = pd.DataFrame({'position': x_positions, 'prediction': y_values})
+
+    ax.axvline(-55, color=RULE_55NT_COLOR, linestyle=':', linewidth=0.8, alpha=0.8,
+               label='55 nt rule', zorder=2)
+
+    ax.set_xlabel('Distance from last exon junction (nt)')
+    ax.set_ylabel('Predicted NMD efficiency')
     ax.set_xlim(PE_WINDOW_START, PE_WINDOW_END)
     ax.set_ylim(-1, 1)
-    ax.legend(loc='lower left', fontsize=14, framealpha=0.9)
+    handles, labels = ax.get_legend_handles_labels()
+    genes = [i for i, label in enumerate(labels) if label.split(" ")[0] in highlighted_genes]
+    other = [i for i in range(len(labels)) if i not in genes]
+    gene_legend = ax.legend([handles[i] for i in genes], [labels[i] for i in genes], loc='lower left',
+                            title='Gene (MAX, MIN, I, ER)', framealpha=0.9, frameon=True,
+                            edgecolor='0.8', fancybox=False, labelspacing=0.25)
+    ax.add_artist(gene_legend)
+    fig.legend([handles[i] for i in other], [labels[i] for i in other], loc='outside upper center',
+               ncol=len(other), frameon=False)
     ax.grid(True, alpha=0.3)
-    
-    # increase font size for ticks
-    ax.tick_params(labelsize=14)
 
-    plt.title('Predicted penultimate exon NMD evasion curves genomewide', fontsize=18, fontweight='bold')
-    
-    plt.tight_layout()
-    
-    # Prepare export data
-    export_data = {
-        'ci_bounds': df_ci,
-        **{f'{gene}_curve': curve for gene, curve in gene_curves.items()}
-    }
-    
+    export_data = {'ci_bounds': df_ci, **{f'{gene}_curve': curve for gene, curve in gene_curves.items()}}
     return fig, export_data
 
 
@@ -426,33 +374,23 @@ def main(
     )
     
     # Check if we need to regenerate
-    if not regenerate and paths.source_data.exists() and paths.figure_png.exists():
-        logger.info(f"Output files already exist. Skipping regeneration.")
-        logger.info(f"  Figure: {paths.figure_png}")
-        logger.info(f"  Data: {paths.source_data}")
-        logger.info("Use --regenerate to force regeneration.")
-        return
-    
-    # Load all PE predictions and calculate CI
-    logger.info("Loading penultimate exon predictions...")
-    predictions_by_position = load_all_pe_predictions()
-    
-    logger.info("Calculating confidence intervals...")
-    df_ci = calculate_ci_bounds(predictions_by_position, ci_level=CI_LEVEL, position_step=3)
+    if not regenerate and paths.source_data.exists():
+        # The genome-wide band is expensive to recompute: reuse the source data table
+        logger.info(f"Loading genome-wide band from {paths.source_data}")
+        df_ci = pd.read_excel(paths.source_data, sheet_name='ci_bounds')
+    else:
+        logger.info("Loading penultimate exon predictions...")
+        predictions_by_position = load_all_pe_predictions()
+        logger.info("Calculating 2.5th-97.5th percentile band...")
+        df_ci = calculate_ci_bounds(predictions_by_position, ci_level=CI_LEVEL, position_step=3)
     
     # Generate plot
     logger.info("Creating PE curves plot...")
     fig, data = plot_pe_curves_with_ci(df_ci, HIGHLIGHTED_GENES)
     
     # Save figure
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    logger.info(f"PNG saved: {paths.figure_png}")
-    
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"PDF saved: {paths.figure_pdf}")
-    
-    plt.close()
+    pdf = figstyle.save(fig, "Fig2", "g")
+    logger.info(f"PDF saved: {pdf}")
     
     # Save source data
     paths.source_data.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,43 @@
+# Fig. 2 layout (mm, top-left origin). Legend target < 300 words -> max height 185 mm.
+figure: Fig2
+width_mm: 180
+height_mm: 184
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: a         # NMD/manuscript/PE/dms_schematics.py (vector redraw of Ignasi's updated 2a)
+    x: 0
+    y: 0
+    w: 180
+    h: 30
+    letters: [[a, 0, 0]]
+  - name: b         # dms_schematics.py (vector redraw of the updated 2b)
+    x: 0
+    y: 31
+    w: 180
+    h: 24
+    letters: [[b, 0, 0]]
+  - name: c         # dms_schematics.py (from manuscript/figures/drawio/PE.drawio)
+    x: 0
+    y: 57
+    w: 54
+    h: 47
+    letters: [[c, 0, 0]]
+  - name: f
+    x: 56
+    y: 57
+    w: 40
+    h: 47
+    letters: [[f, 0, 0]]
+  - name: g
+    x: 98
+    y: 57
+    w: 82
+    h: 47
+    letters: [[g, 0, 0]]
+  - name: de
+    x: 0
+    y: 106
+    w: 180
+    h: 78
+    letters: [[d, 0, 0], [e, 0, 39]]

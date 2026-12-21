@@ -15,3 +15,16 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - 1f: the 9 plotted PTCs added as small crosses over the density, so the reader can see that the contours come from 9 points.
 - 1g: variant labels were one codon too low (codons were numbered from 0), e.g. PTEN G35X -> G36X, R232X -> R233X. Corrected in the label code and in `Fig1g.csv`.
 - Source data: `manuscript/figures_final/source_data/Fig1.xlsx`, one sheet per panel (a-g), plotted values only.
+
+## Figure 2
+- 2a, 2b: Ignasi's updated schematics (`manuscript/figures/Fig2/Fig2{a,b}_updated.pdf`) redrawn as vector graphics (`NMD/manuscript/PE/dms_schematics.py`). The updated files are flattened bitmaps without real text; the redraw also replaces the stock dish/plasmid icons, so no third-party artwork remains.
+- 2b: long-exon schematic has no third exon, start-proximal schematic has four exons, "lenghts" typo fixed (as in the updated 2b).
+- 2b, 2c: library sizes corrected to the sequenced libraries before filtering, counted from `data/raw/DMS/`: penultimate exon 453 PTCs (ATP7A 234, BRCA1 219; was 435, and 235/220), long exon 981 PTCs across 9 exon lengths (was 10: the 2,000-nt library has no data), start proximal 10,538 PTCs across 128 genes (was 10,666 across 122: 10,666 counted the 128 wild-type rows as PTCs, and 122 matched no stage of the library).
+- 2d-e: printed 4PL equations corrected. The numerator showed a and d side by side (e.g. "0.538 − 0.572") where the fitted curve uses a − d (1.11), so the printed formula did not reproduce the plotted curve.
+- 2d-e: "NMDetective-B" labelled "NMDetective-B (refit)" (it is fitted on this study's training data; same name as Fig. 1c).
+- 2d-e: "Last exon junction" label moved left of its line (it ran into the key) and line labels darkened (the "55nt threshold" label was too faint).
+- 2f, 2g: numbers updated to the genome-wide fits in the submitted Source Data and Supplementary Table 6 (16,247 genes; the panel image was from an earlier run with 16,262, e.g. TP53 MAX 0.75 → 0.74, ER 20.0 → 23.2).
+- 2g: grey band relabelled "Central 95% of predictions" instead of "95% CI": it is the 2.5th-97.5th percentile of predictions across genes, not a confidence interval.
+- Text: Results, 50-nt paragraph, "P < 0.01 for both genes" replaced by the test and exact P (two-sided Mann-Whitney U on analysed DMS RNA levels, PTCs > 54 nt vs <= 42 nt upstream of the junction): ATP7A P = 4.8 × 10⁻¹⁹ (n = 189 vs 33), BRCA1 P = 2.1 × 10⁻¹⁷ (n = 167 vs 33). No code for the original test was found in the repository.
+- Text: long-exon counts made consistent with 2b and the analysed data (Results 948 and Methods 950 matched neither 981 sequenced nor 900 analysed).
+- Source data: `manuscript/figures_final/source_data/Fig2.xlsx` (b, c with sequenced and analysed counts, d, e, f, g band/curves/parameters; d-e restricted to the plotted window).
