@@ -13,6 +13,7 @@ from NMD.config import (
     VAL_CHRS,
     CONTRASTING_3_COLOURS
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
@@ -35,9 +36,15 @@ GENES_TO_ANNOTATE = {
     'CTCF': 0,
     'CIC': 2,
 }
+# offsets in points at final size (Fig. 1g, 64 mm wide)
 ANNOTATION_OFFSETS = {
-    'STAT5B': (-120, -45),
+    'STAT5B': (-55, -20),
+    'CIC': (10, 16),
+    'PTEN': (-50, 16),
+    'CASP8': (-44, -16),
+    'CTCF': (-40, 14),
 }
+DEFAULT_ANNOTATION_OFFSET = (-34, 16)
 
 # Paths
 SCRIPT_NAME = "NMDetective_recurrent_PTCs"
@@ -54,7 +61,6 @@ MIN_PTC_COUNT = 3  # Minimum number of observations for a PTC to be included
 COMMON_DRIVER_CATEGORY = "common mutational cancer driver"
 VAL_ONLY = False  # If True, only use validation chromosomes for analysis
 PLOT_TITLE = f"Recurrent PTCs (n≥{MIN_PTC_COUNT})\nin common cancer driver genes"
-PLOT_TITLE_FONTSIZE = 18
 
 # Analysis parameters
 USE_NORMALIZED = True  # If True, use NMDeff_Norm; if False, use ASE_NMD_efficiency_TPM
@@ -77,14 +83,11 @@ ALPHA = {
 }
 
 MARKER_SIZE = {
-    'observations': 80,
-    'nmdetective_b': 60,
-    'nmdetective_a': 60,
-    'nmdetective_ai': 60
+    'observations': 12,
+    'nmdetective_b': 9,
+    'nmdetective_a': 9,
+    'nmdetective_ai': 9
 }
-
-FIGURE_SIZE = (6, 10)
-DPI = 300
 
 # Standard genetic code codon table (DNA codons to single-letter amino acid codes)
 CODON_TABLE = {
@@ -115,7 +118,7 @@ def make_annotation(row):
     gene_name = row['gene_name']
     ref_aa = str(row["fasta_sequence_wt"][(ptc_pos-1):(ptc_pos+2)]).upper()
     ref_aa = CODON_TABLE[ref_aa]
-    aa_change = f"{ref_aa}{(ptc_pos-1) // 3}X"
+    aa_change = f"{ref_aa}{(ptc_pos - 1) // 3 + 1}X"  # 1-based codon number
     label = f"{gene_name} ({aa_change})"
     return label
 
@@ -337,7 +340,7 @@ def plot_from_table(df_plot):
     else:
         y_label = 'Observed NMD efficiency'
     
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE, dpi=DPI)
+    fig, ax = figstyle.figure("Fig1", "g")
     
     # Get observations and predictions
     observations = df_plot[obs_col].values
@@ -410,8 +413,9 @@ def plot_from_table(df_plot):
             fmt='none',
             ecolor=COLORS['error_bars'],
             alpha=0.5,
-            capsize=2,
-            linewidth=0.8,
+            capsize=1,
+            capthick=0.4,
+            linewidth=0.5,
             zorder=4
         )
     
@@ -436,7 +440,8 @@ def plot_from_table(df_plot):
         alpha=ALPHA['nmdetective_ai'],
         s=MARKER_SIZE['nmdetective_ai'],
         marker='^',
-        label=f'NMDetective-AI (ρ={rho_ai:.3f}, R²={r2_ai:.3f})',
+        linewidths=0.5,
+        label=f'NMDetective-AI\nρ = {rho_ai:.3f}, R² = {r2_ai:.3f}',
         zorder=3
     )
 
@@ -451,7 +456,8 @@ def plot_from_table(df_plot):
         alpha=ALPHA['nmdetective_b'],
         s=MARKER_SIZE['nmdetective_b'],
         marker='s',
-        label=f'NMDetective-B (refit; ρ={rho_b:.3f}, R²={r2_b:.3f})',
+        linewidths=0.5,
+        label=f'NMDetective-B (refit)\nρ = {rho_b:.3f}, R² = {r2_b:.3f}',
         zorder=2
     )
     
@@ -479,7 +485,7 @@ def plot_from_table(df_plot):
         np.max([ax.get_xlim(), ax.get_ylim()]),
     ]
     lims[1] += 0.15
-    ax.plot(lims, lims, 'k--', alpha=0.5, zorder=1, linewidth=1, label='Perfect Prediction')
+    ax.plot(lims, lims, 'k--', alpha=0.5, zorder=1, linewidth=0.5, label='Perfect prediction')
     ax.set_xlim(lims)
     ax.set_ylim(lims)
     
@@ -495,34 +501,29 @@ def plot_from_table(df_plot):
         ax.annotate(
             label,
             xy=(pred_val, obs_val),
-            xytext=ANNOTATION_OFFSETS.get(gene_name, (-80, 40)),
+            xytext=ANNOTATION_OFFSETS.get(gene_name, DEFAULT_ANNOTATION_OFFSET),
             textcoords='offset points',
-            fontsize=9,
+            fontsize=figstyle.SMALL_PT,
             fontweight='bold',
             color='black',
-            bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='gray', alpha=0.8),
-            arrowprops=dict(arrowstyle='->', connectionstyle='arc3,rad=0', color='gray', lw=1)
+            bbox=dict(boxstyle='round,pad=0.25', facecolor='white', edgecolor='gray', alpha=0.8, linewidth=0.4),
+            arrowprops=dict(arrowstyle='->', connectionstyle='arc3,rad=0', color='gray', lw=0.5,
+                            mutation_scale=5)
         )
     
     # Formatting
-    ax.set_xlabel('Predicted normalized NMD efficiency', fontsize=12, fontweight='bold')
-    ax.set_ylabel(f'{y_label}', fontsize=12, fontweight='bold')
+    ax.set_xlabel('Predicted normalized NMD efficiency')
+    ax.set_ylabel(f'{y_label}')
     
-    ax.legend(
-        loc='upper center',
-        bbox_to_anchor=(0.35, 1.0),
-        frameon=True,
-        framealpha=0.9,
-        fontsize=10
-    )
+    ax.legend(loc='lower right', bbox_to_anchor=(1.0, 0.09), frameon=True, framealpha=1.0, edgecolor='0.6', fancybox=False, labelspacing=0.5)
     
     ax.grid(True, alpha=0.3, linestyle=':', zorder=0)
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     
 
-    ax.set_title(PLOT_TITLE, fontsize=PLOT_TITLE_FONTSIZE, fontweight='bold', pad=15)
-    plt.tight_layout()
+    ax.text(0.03, 0.98, f'{len(df_plot)} recurrent PTCs (n ≥ {MIN_PTC_COUNT})\nin common cancer driver genes',
+            transform=ax.transAxes, ha='left', va='top', fontsize=figstyle.SMALL_PT)
     
     
     return fig
@@ -579,10 +580,8 @@ def main(
     
     # Generate and save figure
     fig = plot_from_table(df_plot)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
+    pdf = figstyle.save(fig, "Fig1", "g")
+    logger.info(f"Figure saved to {pdf}")
     
     logger.success("Recurrent PTC scatter plot complete!")
 

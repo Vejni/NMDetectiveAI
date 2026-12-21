@@ -18,6 +18,7 @@ from NMD.config import (
     INTERIM_DATA_DIR,
     CONTRASTING_3_COLOURS,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 # ============================================================================
@@ -40,16 +41,9 @@ COLORS = {
     'ptc_random': CONTRASTING_3_COLOURS[1],  # '#2d8b4d' - green
 }
 
-ALPHA = 0.8
-LINE_WIDTH = 2.5
-FIGURE_SIZE = (8, 5)
-DPI = 300
-
-# Font sizes
-AXIS_LABEL_FONTSIZE = 16
-LEGEND_FONTSIZE = 12
-ANNOTATION_FONTSIZE = 10
-TICK_FONTSIZE = 14
+# Selected checkpoint of the final model (run ihbzg81o): lowest validation loss at
+# W&B step 34 (35th validation pass, 35,840 training PTCs); training stopped at step 54.
+SELECTED_CHECKPOINT_STEP = 34
 
 # Labels for legend
 LABELS = {
@@ -154,109 +148,54 @@ def process_data():
 # ============================================================================
 
 def plot_from_table(df_plot):
-    """Generate training curves plot from processed data."""
-    
+    """Training curves at final size (Fig. 1b).
+
+    The selected NMDetective-AI checkpoint (lowest validation loss, run ihbzg81o)
+    is marked.
+    """
     logger.info("Creating training curves plot...")
-    
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE, dpi=DPI)
+    fig, ax = figstyle.figure("Fig1", "b")
+    x = df_plot["step"]
 
-    # Plot only validation correlation curves (single y-axis)
-    # NMDetectiveAI validation correlation
-    mask_ai = ~df_plot['nmdetective_ai_val_correlation_smooth'].isna()
-    ax.plot(
-        df_plot.loc[mask_ai, 'step'],
-        df_plot.loc[mask_ai, 'nmdetective_ai_val_correlation_smooth'],
-        color=COLORS['nmdetective_ai'],
-        alpha=ALPHA,
-        linewidth=LINE_WIDTH,
-        label=f'{LABELS["nmdetective_ai"]}',
-        linestyle='-'
-    )
+    styles = {
+        "nmdetective_ai": ("-", 1.0),
+        "ptc_lp": ("--", 1.0),
+        "ptc_random": (":", 1.2),
+    }
+    for key, (linestyle, width) in styles.items():
+        column = f"{key}_val_correlation_smooth"
+        mask = df_plot[column].notna()
+        ax.plot(x[mask], df_plot.loc[mask, column], color=COLORS[key], linewidth=width,
+                alpha=0.8, linestyle=linestyle, label=LABELS[key])
+        last = df_plot.loc[mask].index[-1]
+        if key != "ptc_random":
+            ax.hlines(df_plot.loc[last, column], x[last], x.max(), color=COLORS[key],
+                      alpha=0.4, linewidth=0.6, linestyle=linestyle, zorder=1)
 
-    # PTC_LP validation correlation
-    mask_lp = ~df_plot['ptc_lp_val_correlation_smooth'].isna()
-    ax.plot(
-        df_plot.loc[mask_lp, 'step'],
-        df_plot.loc[mask_lp, 'ptc_lp_val_correlation_smooth'],
-        color=COLORS['ptc_lp'],
-        alpha=ALPHA,
-        linewidth=LINE_WIDTH,
-        label=f'{LABELS["ptc_lp"]}',
-        linestyle='--'
-    )
+    ai = df_plot["nmdetective_ai_val_correlation_smooth"]
+    best_y = ai[x == SELECTED_CHECKPOINT_STEP].iloc[0]
+    ax.plot(SELECTED_CHECKPOINT_STEP, best_y, marker="v", color=COLORS["nmdetective_ai"],
+            markersize=3, linestyle="None", zorder=4)
+    ax.annotate("Selected model", xy=(SELECTED_CHECKPOINT_STEP, best_y),
+                xytext=(SELECTED_CHECKPOINT_STEP + 10, 0.47), fontsize=figstyle.SMALL_PT, color="0.35",
+                arrowprops={"arrowstyle": "-", "color": "0.5", "linewidth": 0.4})
 
-    # PTC_from_random validation correlation
-    mask_random = ~df_plot['ptc_random_val_correlation_smooth'].isna()
-    ax.plot(
-        df_plot.loc[mask_random, 'step'],
-        df_plot.loc[mask_random, 'ptc_random_val_correlation_smooth'],
-        color=COLORS['ptc_random'],
-        alpha=ALPHA,
-        linewidth=LINE_WIDTH,
-        label=f'{LABELS["ptc_random"]}',
-        linestyle=':'
-    )
-
-    probing_endpoint = df_plot['probing_endpoint'].dropna().iloc[0]
-    crossing_steps = df_plot['random_reaches_probing_step'].dropna()
-    max_step = df_plot['step'].max()
-    probing_final_step = df_plot.loc[mask_lp, 'step'].max()
-    production_endpoint = (
-        df_plot['nmdetective_ai_val_correlation_smooth'].dropna().iloc[-1]
-    )
-    production_final_step = df_plot.loc[mask_ai, 'step'].max()
-    ax.hlines(
-        production_endpoint,
-        production_final_step,
-        max_step,
-        color=COLORS['nmdetective_ai'],
-        alpha=0.4,
-        linewidth=1.5,
-        linestyle='-',
-        zorder=1,
-    )
-    ax.hlines(
-        probing_endpoint,
-        probing_final_step,
-        max_step,
-        color=COLORS['ptc_lp'],
-        alpha=0.45,
-        linewidth=1.5,
-        linestyle='--',
-        zorder=1,
-    )
-
+    crossing_steps = df_plot["random_reaches_probing_step"].dropna()
     if not crossing_steps.empty:
         crossing_step = crossing_steps.iloc[0]
-        ax.scatter(
-            crossing_step,
-            probing_endpoint,
-            color=COLORS['ptc_random'],
-            edgecolor='white',
-            linewidth=0.8,
-            s=55,
-            zorder=4,
-        )
-        ax.annotate(
-            f'Random initialization reaches\nprobing-only performance (step {crossing_step:.0f})',
-            xy=(crossing_step, probing_endpoint),
-            xytext=(max_step * 0.53, probing_endpoint + 0.08),
-            arrowprops={'arrowstyle': '-', 'color': 'gray', 'linewidth': 1},
-            fontsize=ANNOTATION_FONTSIZE,
-            color='gray',
-            verticalalignment='top',
-        )
+        probing_endpoint = df_plot["probing_endpoint"].dropna().iloc[0]
+        ax.plot(crossing_step, probing_endpoint, marker="o", color=COLORS["ptc_random"],
+                markersize=3, markeredgecolor="white", markeredgewidth=0.4, zorder=4)
+        ax.annotate(f"Random initialization reaches\nprobing-only performance (step {crossing_step:.0f})",
+                    xy=(crossing_step, probing_endpoint), xytext=(x.max() * 0.53, probing_endpoint + 0.21),
+                    fontsize=figstyle.SMALL_PT, color="0.35", va="top",
+                    arrowprops={"arrowstyle": "-", "color": "0.5", "linewidth": 0.4})
 
-    # Formatting
-    ax.set_xlabel('Training step', fontsize=AXIS_LABEL_FONTSIZE, fontweight='bold')
-    ax.set_ylabel('Validation correlation', fontsize=AXIS_LABEL_FONTSIZE, fontweight='bold')
-
-    ax.legend(loc='lower right', frameon=True, framealpha=0.9, fontsize=LEGEND_FONTSIZE)
-    ax.grid(True, alpha=0.3, linestyle=':', zorder=0)
-    ax.spines['top'].set_visible(False)
-    ax.set_xlim(0, max_step)
-    ax.tick_params(axis='both', which='major', labelsize=TICK_FONTSIZE)
-    plt.tight_layout()
+    ax.set_xlabel("Training step")
+    ax.set_ylabel("Validation correlation")
+    ax.set_xlim(0, x.max())
+    ax.grid(True, alpha=0.3, linestyle=":", zorder=0)
+    ax.legend(loc="lower right")
     return fig
 
 
@@ -301,14 +240,10 @@ def main(
     # Generate plots
     fig = plot_from_table(df_plot)
 
-    # Save figures
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    logger.info(f"PNG saved to: {paths.figure_png}")
+    # Save final-size panel (manuscript/figures_final/Fig1/panels)
+    pdf = figstyle.save(fig, "Fig1", "b")
+    logger.info(f"PDF saved to: {pdf}")
 
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"PDF saved to: {paths.figure_pdf}")
-
-    plt.close()
     logger.success("Done!")
 
 

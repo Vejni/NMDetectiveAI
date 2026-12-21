@@ -29,6 +29,7 @@ from NMD.config import (
     PROCESSED_DATA_DIR,
     VALIDATION_CHROMOSOME_SPLITS,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.TrainerConfig import TrainerConfig
 from NMD.modeling.SequenceDataset import SequenceDataset
@@ -73,10 +74,11 @@ NMDETECTIVE_A_COLOR = CONTRASTING_3_COLOURS[1]  # Model A color
 NMDETECTIVE_B_COLOR = CONTRASTING_3_COLOURS[0]  # Model B color
 NMDETECTIVE_B_ORIGINAL_COLOR = '#9b59b6'  # Model B_original color (purple)
 NMDETECTIVE_AI_COLOR = CONTRASTING_3_COLOURS[2]  # Model AI color
-FIGURE_SIZE = (10, 9)
-PLOT_TITLE = "Comparison of NMDetective models across datasets"
-PLOT_TITLE_FONTSIZE = 18
-DPI = 300
+DATASET_TICKS = {
+    "TCGA somatic\n(validation set)": "TCGA somatic\n(validation)",
+    "TCGA germline\n(validation set)": "TCGA germline\n(validation)",
+    "GTEx": "GTEx\n(test)",
+}
 MODEL_ORDER = [
     "NMDetective-A",
     "NMDetective-B (original)",
@@ -296,144 +298,75 @@ def process_data():
 # ============================================================================
 
 def plot_from_table(results_df):
-    """Plot mean performance and all chromosome-split observations."""
+    """Model comparison at final size (Fig. 1c).
+
+    Bars: chr1+chr17 holdout (final model); dark segment = Spearman rho, light =
+    R² (negative R² drawn as 0 and labelled ~0). Points: the four other
+    chromosome holdouts. Values are centred on each bar, above that bar's points.
+    """
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    from matplotlib.legend_handler import HandlerTuple
+
     logger.info("Creating comparison stacked bar plot...")
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE, dpi=DPI)
+    fig, ax = figstyle.figure("Fig1", "c")
     datasets = results_df["Dataset"].drop_duplicates().tolist()
     x = np.arange(len(datasets))
-    width = 0.2
-    split_offsets = np.linspace(-width * 0.28, width * 0.28, len(VALIDATION_CHROMOSOME_SPLITS))
+    width = 0.21
+    other_splits = [s for s in VALIDATION_CHROMOSOME_SPLITS if s != "chr1_chr17"]
+    split_offsets = np.linspace(-width * 0.3, width * 0.3, len(other_splits))
+    point_kw = dict(s=5, facecolor="white", edgecolor="black", linewidth=0.4, zorder=3)
 
     for model_index, model_name in enumerate(MODEL_ORDER):
-        model_offset = (model_index - 1.5) * width
-        split_values = (
-            results_df[
-                (results_df["Model"] == model_name)
-                & (results_df["Validation split"] == "chr1_chr17")
-            ]
-            .set_index("Dataset")[["R²", "Spearman ρ"]]
-            .reindex(datasets)
-        )
-        r2_values = split_values["R²"].to_numpy()
-        spearman_values = split_values["Spearman ρ"].to_numpy()
-        displayed_r2_values = np.maximum(r2_values, 0)
+        offset = (model_index - 1.5) * width
         color = MODEL_COLORS[model_name]
-        ax.bar(
-            x + model_offset,
-            displayed_r2_values,
-            width,
-            color=color,
-            alpha=0.6,
+        final = (
+            results_df[(results_df["Model"] == model_name) & (results_df["Validation split"] == "chr1_chr17")]
+            .set_index("Dataset")[["R²", "Spearman ρ"]].reindex(datasets)
         )
-        ax.bar(
-            x + model_offset,
-            spearman_values - displayed_r2_values,
-            width,
-            bottom=displayed_r2_values,
-            color=color,
-        )
+        r2 = final["R²"].to_numpy()
+        rho = final["Spearman ρ"].to_numpy()
+        r2_bar = np.maximum(r2, 0)
+        ax.bar(x + offset, r2_bar, width, color=color, alpha=0.55, linewidth=0)
+        ax.bar(x + offset, rho - r2_bar, width, bottom=r2_bar, color=color, linewidth=0)
 
-        for dataset_index, (r2_value, spearman_value, displayed_r2_value) in enumerate(
-            zip(r2_values, spearman_values, displayed_r2_values)
-        ):
-            bar_x = dataset_index + model_offset
-            ax.text(
-                bar_x,
-                spearman_value + 0.02,
-                f"{spearman_value:.2f}",
-                ha="center",
-                va="bottom",
-                fontsize=10,
-                fontweight="bold",
-            )
-            ax.text(
-                bar_x,
-                displayed_r2_value + 0.005,
-                "~0" if r2_value < 0 else f"{r2_value:.2f}",
-                ha="center",
-                va="bottom",
-                fontsize=10,
-                fontweight="bold",
-                color="white" if model_name == "NMDetective-AI" else "black",
-            )
+        for i, dataset_name in enumerate(datasets):
+            rho_top, r2_top = rho[i], r2_bar[i]
+            # NMDetective-A and -B (original) on GTEx do not depend on the training split
+            if not (dataset_name == "GTEx" and model_name in {"NMDetective-A", "NMDetective-B (original)"}):
+                obs = results_df[(results_df["Dataset"] == dataset_name) & (results_df["Model"] == model_name)]
+                obs = obs.set_index("Validation split").reindex(other_splits)
+                px = i + offset + split_offsets
+                ax.scatter(px, obs["Spearman ρ"], marker="o", **point_kw)
+                ax.scatter(px, obs["R²"].clip(lower=0), marker="^", **point_kw)
+                rho_top = max(rho_top, obs["Spearman ρ"].max())
+                r2_top = max(r2_top, obs["R²"].max())
+            ax.text(i + offset, rho_top + 0.012, f"{rho[i]:.2f}", ha="center", va="bottom",
+                    fontsize=figstyle.SMALL_PT)
+            r2_text = "~0" if r2[i] < 0 else f"{r2[i]:.2f}"
+            ax.text(i + offset, r2_top + 0.012, r2_text, ha="center", va="bottom",
+                    fontsize=figstyle.SMALL_PT,
+                    color="black" if model_name == "NMDetective-B (refit)" else "white")
 
-        for dataset_index, dataset_name in enumerate(datasets):
-            observations = results_df[
-                (results_df["Dataset"] == dataset_name)
-                & (results_df["Model"] == model_name)
-            ].set_index("Validation split").reindex(VALIDATION_CHROMOSOME_SPLITS)
-            if dataset_name == "GTEx" and model_name in {
-                "NMDetective-A",
-                "NMDetective-B (original)",
-            }:
-                point_x = np.array([dataset_index + model_offset])
-                spearman_values = observations["Spearman ρ"].iloc[[0]]
-                r2_values = observations["R²"].iloc[[0]]
-            else:
-                point_x = dataset_index + model_offset + split_offsets
-                spearman_values = observations["Spearman ρ"]
-                r2_values = observations["R²"]
-            point_colors = [
-                "#e41a1c"
-                if split_name == "chr1_chr17"
-                else "black"
-                for split_name in observations.index
-            ]
-            if len(point_x) == 1:
-                point_colors = [point_colors[0]]
-            ax.scatter(
-                point_x,
-                spearman_values,
-                marker="o",
-                s=28,
-                facecolor="white",
-                edgecolor=point_colors,
-                linewidth=0.8,
-                zorder=3,
-            )
-            ax.scatter(
-                point_x,
-                r2_values,
-                marker="^",
-                s=30,
-                facecolor="white",
-                edgecolor=point_colors,
-                linewidth=0.8,
-                zorder=3,
-            )
-
-    ax.set_ylabel("Spearman ρ; R²", fontsize=16, fontweight="bold")
+    ax.set_ylabel("Spearman ρ; R²")
     ax.set_xticks(x)
-    ax.set_xticklabels(datasets, fontsize=14, ha='center')
-
-    from matplotlib.patches import Patch
-    from matplotlib.lines import Line2D
-    legend_elements = [
-        Patch(facecolor=MODEL_COLORS[model_name], label=model_name)
-        for model_name in MODEL_ORDER
-    ] + [
-        Line2D([], [], color="black", marker="o", linestyle="None", label="Spearman ρ"),
-        Line2D([], [], color="black", marker="^", linestyle="None", label="R²"),
-        Line2D(
-            [],
-            [],
-            color="#e41a1c",
-            marker="o",
-            linestyle="None",
-            label="Final chr. split (chr1+chr17)",
-        ),
-    ]
-    ax.legend(handles=legend_elements, fontsize=14, frameon=True, loc='upper center', bbox_to_anchor=(0.5, -0.10), ncol=3)
-
-    ax.yaxis.grid(True, alpha=0.3, linestyle='--')
+    ax.set_xticklabels([DATASET_TICKS.get(d, d) for d in datasets])
+    ax.tick_params(axis="x", length=0)
+    ax.set_ylim(0, 0.82)
+    ax.set_xlim(-0.5, len(datasets) - 0.5)
+    ax.yaxis.grid(True, alpha=0.3, linestyle="--")
     ax.set_axisbelow(True)
-    ax.set_ylim(0, 0.8)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.set_title(PLOT_TITLE, fontsize=PLOT_TITLE_FONTSIZE, fontweight='bold', pad=15)
-    
-    plt.tight_layout()
-    
+    ax.text(0.995, 0.995, "Bars: chr1, chr17 holdout (final model)\nPoints: four other chromosome holdouts",
+            transform=ax.transAxes, ha="right", va="top", fontsize=figstyle.SMALL_PT)
+
+    marker_kw = dict(color="black", markerfacecolor="white", linestyle="None", markersize=2.5, markeredgewidth=0.4)
+    handles = [Patch(facecolor=MODEL_COLORS[m]) for m in MODEL_ORDER] + [
+        (Patch(facecolor="0.35"), Line2D([], [], marker="o", **marker_kw)),
+        (Patch(facecolor="0.75"), Line2D([], [], marker="^", **marker_kw)),
+    ]
+    labels = MODEL_ORDER + ["Spearman ρ", "R²"]
+    fig.legend(handles, labels, loc="outside upper center", ncol=3, columnspacing=1.0,
+               handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)})
     return fig
 
 
@@ -472,10 +405,8 @@ def main(
 
     # Create and save figure
     fig = plot_from_table(results_df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
+    pdf = figstyle.save(fig, "Fig1", "c")
+    logger.info(f"Figure saved to {pdf}")
 
     logger.success("NMDetective comparison complete!")
 

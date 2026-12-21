@@ -23,6 +23,7 @@ from tqdm import tqdm
 from pathlib import Path
 
 from NMD.config import RAW_DATA_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.data.preprocessing import (
     apply_strict_val_expression_filter,
@@ -54,8 +55,6 @@ RANDOM_SEED = 42
 RAW_DATA_FILE = RAW_DATA_DIR / "PTC" / "somatic_TCGA.txt"
 GERMLINE_TCGA_FILE = RAW_DATA_DIR / "PTC" / "germline_TCGA.txt"
 GTEX_FILE = RAW_DATA_DIR / "PTC" / "GTEx.txt"
-PLOT_TITLE = "Interreplicate correlation \n of ASE NMD efficiency"
-PLOT_TITLE_FONTSIZE = 18
 
 def _preprocess_unaggregated_data(file_path: Path, var_type: str) -> pd.DataFrame:
     """Apply final preprocessing through regression without aggregating replicates.
@@ -227,239 +226,49 @@ def calculate_split_half_correlations(df: pd.DataFrame) -> pd.DataFrame:
     return splits_df, corr_df
 
 
-def plot_combined_figure(splits_df: pd.DataFrame, corr_df: pd.DataFrame,
-                        germline_df: pd.DataFrame = None, gtex_df: pd.DataFrame = None,
-                        somatic_df: pd.DataFrame = None):
+GROUP_COLORS = {'NMD triggering (no rule)': '#e74c3c', 'NMD evading (any rule)': '#3498db'}
+
+
+def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
+                     gtex_merged: pd.DataFrame):
+    """Fig. 1d-f at final size, in a row: split-half (d), somatic vs germline TCGA (e), somatic TCGA vs GTEx (f).
+
+    Densities are KDEs per NMD group; f also shows its 9 PTCs as small crosses.
+    rho is Spearman over all points shown (d: pooled over the 100 random splits).
     """
-    Create combined figure with 3 scatter plots:
-    1. Split-half reliability
-    2. Somatic TCGA vs Germline TCGA
-    3. Somatic TCGA vs GTEx
-    
-    Args:
-        splits_df: DataFrame with split-half mean values
-        corr_df: DataFrame with correlation statistics per group
-        germline_df: DataFrame with germline TCGA data (preprocessed, with variant_id and NMD group)
-        gtex_df: DataFrame with GTEx data (preprocessed, with variant_id and NMD group)
-        somatic_df: DataFrame with somatic TCGA data (preprocessed, with variant_id)
-    """
-    # Define colors
-    colors = {'NMD triggering (no rule)': '#e74c3c', 'NMD evading (any rule)': '#3498db'}
-    
-    # Create figure with 3 rows
-    fig, axes = plt.subplots(3, 1, figsize=(10, 14))
-    
-    # ===== PLOT 1: Split-half reliability =====
-    ax = axes[0]
-    ax.set_title(PLOT_TITLE, fontsize=PLOT_TITLE_FONTSIZE, fontweight='bold', pad=15)
-    
-    # Plot density for each group using kernel density estimation
-    for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']:  # Evading first so triggering is on top
-        group_data = splits_df[splits_df['nmd_group'] == group]
-        sns.kdeplot(
-            x=group_data['mean1'], 
-            y=group_data['mean2'],
-            color=colors[group],
-            alpha=0.6,
-            fill=True,
-            levels=5,
-            ax=ax,
-            label=group
-        )
-    
-    # Add diagonal line (perfect correlation)
-    min_val = min(splits_df['mean1'].min(), splits_df['mean2'].min())
-    max_val = max(splits_df['mean1'].max(), splits_df['mean2'].max())
-    ax.plot([min_val, max_val], [min_val, max_val],
-           'k--', alpha=0.5, linewidth=1.5, zorder=0)
-    
-    # Calculate overall correlation (across both groups)
-    overall_corr, _ = spearmanr(splits_df['mean1'], splits_df['mean2'])
-    
-    # Add single correlation text
-    n_total_ptcs = len(splits_df) // N_SPLITS
-    ax.text(0.05, 0.95, f'ρ = {overall_corr:.3f}\nn = {int(n_total_ptcs)} PTCs',
-           transform=ax.transAxes, fontsize=14,
-           verticalalignment='top',
-           bbox=dict(boxstyle='round', facecolor='white', alpha=0.8, edgecolor='black'))
-    
-    # Labels and styling
-    ax.set_xlabel('Mean ASE NMD efficiency (Group 1)', fontsize=14, fontweight='bold')
-    ax.set_ylabel('Mean ASE NMD efficiency (Group 2)', fontsize=14, fontweight='bold')
-    ax.tick_params(axis='both', labelsize=16)
-    
-    # Create custom legend
-    handles = [mpatches.Patch(color=colors[group], label=group, alpha=0.6) for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']]
-    ax.legend(handles=handles, fontsize=16, loc='lower right')
-    
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.grid(alpha=0.3, linestyle=':')
-    ax.set_aspect('equal', adjustable='box')
-    
-    # ===== PLOT 2: Somatic vs Germline TCGA =====
-    germline_merged = None
-    gtex_merged = None
-    
-    if germline_df is not None and somatic_df is not None:
-        ax = axes[1]
-        
-        # First aggregate each dataset by variant_id (take median)
-        somatic_agg = somatic_df.groupby('variant_id').agg({
-            'ASE_NMD_efficiency_TPM': 'median'
-        }).reset_index()
-        
-        germline_agg = germline_df.groupby(['variant_id', 'nmd_group']).agg({
-            'ASE_NMD_efficiency_TPM': 'median'
-        }).reset_index()
-        
-        # Now merge the aggregated data
-        merged = germline_agg.merge(
-            somatic_agg, 
-            on='variant_id', 
-            suffixes=('_germline', '_somatic')
-        )
-        germline_merged = merged
-        
-        if len(merged) > 0:
-            # Plot density for each group using kernel density estimation
-            for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']:  # Evading first so triggering is on top
-                group_data = merged[merged['nmd_group'] == group]
-                sns.kdeplot(
-                    x=group_data['ASE_NMD_efficiency_TPM_somatic'], 
-                    y=group_data['ASE_NMD_efficiency_TPM_germline'],
-                    color=colors[group],
-                    alpha=0.6,
-                    fill=True,
-                    levels=5,
-                    ax=ax,
-                    label=group
-                )
-            
-            # Add diagonal line
-            min_val = min(merged['ASE_NMD_efficiency_TPM_somatic'].min(), 
-                         merged['ASE_NMD_efficiency_TPM_germline'].min())
-            max_val = max(merged['ASE_NMD_efficiency_TPM_somatic'].max(), 
-                         merged['ASE_NMD_efficiency_TPM_germline'].max())
-            ax.plot([min_val, max_val], [min_val, max_val], 
-                   'k--', alpha=0.5, linewidth=1.5, zorder=0)
-            
-            # Calculate overall correlation
-            corr, _ = spearmanr(merged['ASE_NMD_efficiency_TPM_somatic'], 
-                                  merged['ASE_NMD_efficiency_TPM_germline'])
-            
-            # Add text
-            ax.text(0.05, 0.95, f'ρ = {corr:.3f}\nn = {len(merged)}',
-                   transform=ax.transAxes, fontsize=14,
-                   verticalalignment='top',
-                   bbox=dict(boxstyle='round', facecolor='white', alpha=0.8, edgecolor='black'))
-        
-        ax.set_ylabel('ASE NMD efficiency (Germline TCGA)', fontsize=14, fontweight='bold')
-        ax.set_xlabel('ASE NMD efficiency (Somatic TCGA)', fontsize=14, fontweight='bold')
-        ax.tick_params(axis='both', labelsize=16)
-        
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.grid(alpha=0.3, linestyle=':')
-        ax.set_aspect('equal', adjustable='box')
-    
-    # ===== PLOT 3: Somatic vs GTEx =====
-    if gtex_df is not None and somatic_df is not None:
-        ax = axes[2]
-        
-        # First aggregate each dataset by variant_id (take median)
-        somatic_agg = somatic_df.groupby('variant_id').agg({
-            'ASE_NMD_efficiency_TPM': 'median'
-        }).reset_index()
-        
-        gtex_agg = gtex_df.groupby(['variant_id', 'nmd_group']).agg({
-            'ASE_NMD_efficiency_TPM': 'median'
-        }).reset_index()
-        
-        # Now merge the aggregated data
-        merged = gtex_agg.merge(
-            somatic_agg, 
-            on='variant_id', 
-            suffixes=('_gtex', '_somatic')
-        )
-        gtex_merged = merged
-        
-        if len(merged) > 0:
-            # Plot density for each group using kernel density estimation
-            for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']:  # Evading first so triggering is on top
-                group_data = merged[merged['nmd_group'] == group]
-                sns.kdeplot(
-                    x=group_data['ASE_NMD_efficiency_TPM_somatic'], 
-                    y=group_data['ASE_NMD_efficiency_TPM_gtex'],
-                    color=colors[group],
-                    alpha=0.6,
-                    fill=True,
-                    levels=5,
-                    ax=ax,
-                    label=group
-                )
-            
-            # Add diagonal line
-            min_val = min(merged['ASE_NMD_efficiency_TPM_somatic'].min(), 
-                         merged['ASE_NMD_efficiency_TPM_gtex'].min())
-            max_val = max(merged['ASE_NMD_efficiency_TPM_somatic'].max(), 
-                         merged['ASE_NMD_efficiency_TPM_gtex'].max())
-            ax.plot([min_val, max_val], [min_val, max_val], 
-                   'k--', alpha=0.5, linewidth=1.5, zorder=0)
-            
-            # Calculate overall correlation
-            corr, _ = spearmanr(merged['ASE_NMD_efficiency_TPM_somatic'], 
-                                  merged['ASE_NMD_efficiency_TPM_gtex'])
-            
-            # Add text
-            ax.text(0.05, 0.95, f'ρ = {corr:.3f}\nn = {len(merged)}',
-                   transform=ax.transAxes, fontsize=14,
-                   verticalalignment='top',
-                   bbox=dict(boxstyle='round', facecolor='white', alpha=0.8, edgecolor='black'))
-        
-        ax.set_xlabel('ASE NMD efficiency (Somatic TCGA)', fontsize=14, fontweight='bold')
-        ax.set_ylabel('ASE NMD efficiency (GTEx)', fontsize=14, fontweight='bold')
-        ax.tick_params(axis='both', labelsize=16)
-        
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.grid(alpha=0.3, linestyle=':')
-        ax.set_aspect('equal', adjustable='box')
-    
-    # Synchronize axis limits for all plots to align them
-    # Collect limits from all axes, but handle cases where some axes may not have data
-    all_xlims = []
-    all_ylims = []
-    
-    for i, ax in enumerate(axes):
-        xlim = ax.get_xlim()
-        ylim = ax.get_ylim()
-        # Only include limits that are not the default matplotlib auto-range
-        # Default auto-range is typically (0, 1) for empty plots, but let's be more robust
-        if xlim[0] != xlim[1] and ylim[0] != ylim[1]:  # Only if ranges are meaningful
-            all_xlims.append(xlim)
-            all_ylims.append(ylim)
-    
-    if all_xlims and all_ylims:  # Only if we have at least one valid axis
-        global_xlim = (min(x[0] for x in all_xlims), max(x[1] for x in all_xlims))
-        global_ylim = (min(y[0] for y in all_ylims), max(y[1] for y in all_ylims))
-        
-        # Add small padding to prevent points from being cut off
-        x_range = global_xlim[1] - global_xlim[0]
-        y_range = global_ylim[1] - global_ylim[0]
-        x_padding = x_range * 0.05
-        y_padding = y_range * 0.05
-        
-        global_xlim = (global_xlim[0] - x_padding, global_xlim[1] + x_padding)
-        global_ylim = (global_ylim[0] - y_padding, global_ylim[1] + y_padding)
-        
-        # Apply to all axes
-        for ax in axes:
-            ax.set_xlim(global_xlim)
-            ax.set_ylim(global_ylim)
-    
-    plt.tight_layout()
-    
+    fig, axes = figstyle.figure("Fig1", "def", ncols=3)
+    panels = [
+        (splits_df, "mean1", "mean2", "NMDeff, half 1", "NMDeff, half 2", N_SPLITS),
+        (germline_merged, "ASE_NMD_efficiency_TPM_somatic", "ASE_NMD_efficiency_TPM_germline",
+         "NMDeff, somatic TCGA", "NMDeff, germline TCGA", 1),
+        (gtex_merged, "ASE_NMD_efficiency_TPM_somatic", "ASE_NMD_efficiency_TPM_gtex",
+         "NMDeff, somatic TCGA", "NMDeff, GTEx", 1),
+    ]
+    limits = (-5, 5)
+    for index, (ax, (data, xcol, ycol, xlabel, ylabel, n_rep)) in enumerate(zip(axes, panels)):
+        for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']:
+            group_data = data[data['nmd_group'] == group]
+            sns.kdeplot(x=group_data[xcol], y=group_data[ycol], color=GROUP_COLORS[group],
+                        alpha=0.6, fill=True, levels=5, ax=ax, linewidths=0)
+            if index == 2:
+                ax.scatter(group_data[xcol], group_data[ycol], marker="x", s=5, linewidth=0.4,
+                           color=GROUP_COLORS[group], alpha=0.7, zorder=3)
+        ax.plot(limits, limits, color="0.4", linestyle="--", linewidth=0.5, zorder=0)
+        rho, _ = spearmanr(data[xcol], data[ycol])
+        n = len(data) // n_rep
+        ax.text(0.04, 0.97, f"ρ = {rho:.3f}\nn = {n} PTCs", transform=ax.transAxes, va="top", ha="left",
+                fontsize=figstyle.SMALL_PT)
+        ax.set_xlim(limits)
+        ax.set_ylim(limits)
+        ax.set_xticks([-4, -2, 0, 2, 4])
+        ax.set_yticks([-4, -2, 0, 2, 4])
+        ax.grid(alpha=0.3, linestyle=":")
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+    handles = [mpatches.Patch(color=GROUP_COLORS[g], alpha=0.6, label=g)
+               for g in ['NMD evading (any rule)', 'NMD triggering (no rule)']]
+    fig.legend(handles=handles, loc="outside lower center", ncol=2, handlelength=1.0)
     return fig
 
 
@@ -662,45 +471,9 @@ def main(
         
         logger.info(f"Saved source data to {paths.source_data}")
     
-    # Create and save figure
-    # When loading from source data, we need to reconstruct the data format expected by plot_combined_figure
-    if not regenerate and paths.source_data.exists():
-        # Reconstruct germline_df and gtex_df from merged data for plotting
-        if germline_merged is not None:
-            # Create a mock germline_df with variant_id and nmd_group for plotting
-            germline_df = germline_merged.rename(columns={
-                'ASE_NMD_efficiency_TPM_germline': 'ASE_NMD_efficiency_TPM'
-            })[['ASE_NMD_efficiency_TPM', 'nmd_group']].copy()
-            germline_df['variant_id'] = germline_merged.index  # Dummy variant_id
-        else:
-            germline_df = None
-        
-        if gtex_merged is not None:
-            # Create a mock gtex_df with variant_id and nmd_group for plotting
-            gtex_df = gtex_merged.rename(columns={
-                'ASE_NMD_efficiency_TPM_gtex': 'ASE_NMD_efficiency_TPM'
-            })[['ASE_NMD_efficiency_TPM', 'nmd_group']].copy()
-            gtex_df['variant_id'] = gtex_merged.index  # Dummy variant_id
-        else:
-            gtex_df = None
-        
-        # Create a mock somatic_df_with_id
-        if germline_merged is not None or gtex_merged is not None:
-            # Use whichever is available to get somatic values
-            source = germline_merged if germline_merged is not None else gtex_merged
-            somatic_col = 'ASE_NMD_efficiency_TPM_somatic'
-            somatic_df_with_id = pd.DataFrame({
-                'variant_id': source.index,
-                'ASE_NMD_efficiency_TPM': source[somatic_col]
-            })
-        else:
-            somatic_df_with_id = None
-    
-    fig = plot_combined_figure(splits_df, corr_df, germline_df, gtex_df, somatic_df_with_id)
-    fig.savefig(paths.figure_png, dpi=300, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Saved figure to {paths.figure_png}")
-    plt.close(fig)
+    fig = plot_from_tables(splits_df, germline_merged, gtex_merged)
+    pdf = figstyle.save(fig, "Fig1", "def")
+    logger.info(f"Saved figure to {pdf}")
     
     logger.success("Interreplicate correlation analysis complete!")
 
