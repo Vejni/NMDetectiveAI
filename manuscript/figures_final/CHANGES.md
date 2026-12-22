@@ -169,3 +169,6 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - ED 7g: n per codon given in each tick label ("AAA (188)"); it was a range ("33–408").
 - ED 7h: in-figure key for the grey reference cells. ED 9f: in-figure key for genes without a LOEUF decile. Both were defined only by colour words in the legends.
 - Legends: ED 2 (j–l) and ED 10 (c, d) now state that P values are not adjusted for multiple testing. Colour words removed from the ED 7, 8 and 9 legends where an in-figure key covers them.
+
+### Test statistics (ED 4, ED 10)
+- ED 4k–m: Mann–Whitney U printed with each FC and P; ED 10c: U printed for Test 1 and Test 2; ED 10d: Fisher odds ratio printed with P. The checklist asks for the test statistic with each P. All are recomputed from the plotted values and give exactly the submitted P values. Added to the legends and the Source Data test sheets.

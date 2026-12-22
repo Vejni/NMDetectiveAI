@@ -185,6 +185,14 @@ def _replicate_panel(panel, observations, statistics, library, ylabel, title):
     return fig
 
 
+def _mann_whitney_u(data, stop):
+    """U statistic of the two-sided Mann-Whitney test of `stop` against UGG (the submitted P values)."""
+    from scipy.stats import mannwhitneyu
+
+    return mannwhitneyu(data.loc[data["stop_type"].eq(stop), "RNA_level"],
+                        data.loc[data["stop_type"].eq("UGG"), "RNA_level"], alternative="two-sided").statistic
+
+
 def _stop_panel(panel, observations, statistics, library, ylabel, title):
     from NMD.manuscript import figstyle
 
@@ -205,10 +213,12 @@ def _stop_panel(panel, observations, statistics, library, ylabel, title):
     stats = statistics.loc[statistics["panel"].eq(library)].set_index("test_stop")
     for position, stop in enumerate(order[1:], start=2):
         row = stats.loc[stop]
+        u = _mann_whitney_u(data, stop)
         ax.text(position, high + span * 0.06,
-                f"FC = {row.fold_change:.2f}\nP = " + figstyle.format_p(row.pvalue).replace(" $\\times$", "\n$\\times$"),
+                f"FC = {row.fold_change:.2f}\nU = {u:,.0f}\nP = "
+                + figstyle.format_p(row.pvalue).replace(" $\\times$", "\n$\\times$"),
                 ha="center", va="bottom", fontsize=figstyle.BASE_PT)
-    ax.set_ylim(low - span * 0.05, high + span * 0.5)
+    ax.set_ylim(low - span * 0.05, high + span * 0.68)
     ax.set_xticks(range(1, len(order) + 1))
     ax.set_xticklabels([f"{s}\n(n = {len(v)})" for s, v in zip(order, series)])
     ax.tick_params(axis="x", length=0)
@@ -296,8 +306,10 @@ def main_final():
         fig = _stop_panel(panel, stop_obs, stop_stats, name, "RNA level" if panel == "k" else "", title)
         data = stop_obs.loc[stop_obs["panel"].eq(name), ["stop_type", "RNA_level"]]
         tests = stop_stats.loc[stop_stats["panel"].eq(name), ["test_stop", "fold_change", "pvalue"]]
+        panel_data = stop_obs.loc[stop_obs["panel"].eq(name)]
+        tests = tests.assign(U=[_mann_whitney_u(panel_data, stop) for stop in tests["test_stop"]])
         tests = tests.rename(columns={"test_stop": "PTC vs UGG", "fold_change": "fold change",
-                                      "pvalue": "P (two-sided Mann-Whitney U)"})
+                                      "U": "Mann-Whitney U", "pvalue": "P (two-sided Mann-Whitney U)"})
         figstyle.attach_data(fig, {f"{panel} {title}": data, f"{panel} tests": tests})
         figstyle.save(fig, FINAL_FIGURE, panel)
 

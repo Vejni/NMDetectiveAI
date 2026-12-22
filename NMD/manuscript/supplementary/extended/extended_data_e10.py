@@ -93,6 +93,27 @@ TRIGGERING_COLOR = gnomad_inheritance_analysis.TRIGGERING_COLOR
 LOG_OR_LABEL = "ln OR, NMD-triggering vs NMD-evading PTCs"
 
 
+def _u_statistics(genes):
+    """U statistics of the two-sided Mann-Whitney tests behind the submitted P values (dominant vs recessive)."""
+    from scipy.stats import mannwhitneyu
+
+    out = {}
+    for column in ("log_odds_t1", "log_odds_t2"):
+        dominant = genes.loc[genes["inheritance_category"].eq("Dominant-only"), column].dropna()
+        recessive = genes.loc[genes["inheritance_category"].eq("Recessive-only"), column].dropna()
+        out[column] = mannwhitneyu(dominant, recessive, alternative="two-sided").statistic
+    return out
+
+
+def _fisher_odds_ratio(robust):
+    """Odds ratio of the two-sided Fisher exact test behind the submitted P (triggering vs evading counts)."""
+    from scipy.stats import fisher_exact
+
+    table = robust.pivot(index="inheritance_category", columns="direction", values="count").reindex(
+        index=["Dominant-only", "Recessive-only"], columns=["Triggering-enriched", "Evading-enriched"]).fillna(0)
+    return fisher_exact(table.to_numpy().astype(int)).statistic
+
+
 def _panel_a(genes):
     from NMD.manuscript import figstyle
 
@@ -172,8 +193,10 @@ def _panel_c(genes, tests):
     ax.set_xticks(range(len(INHERITANCE)), [f"{c}\n(n = {n[c]})" for c in INHERITANCE])
     ax.set_ylabel(LOG_OR_LABEL)
     lookup = tests.set_index("comparison")["p_value"]
-    ax.set_title(f"Dominant- vs recessive-only: Test 1 P = {lookup.iloc[0]:.2f}, Test 2 P = {lookup.iloc[1]:.2f}",
-                 loc="left", fontsize=figstyle.SMALL_PT)
+    u = _u_statistics(genes)
+    ax.set_title(f"Dominant- vs recessive-only:\nTest 1 U = {u['log_odds_t1']:,.0f}, P = {lookup.iloc[0]:.2f}; "
+                 f"Test 2 U = {u['log_odds_t2']:,.0f}, P = {lookup.iloc[1]:.2f}", loc="left",
+                 fontsize=figstyle.SMALL_PT)
     ax.legend(handles=[Patch(facecolor="0.5", alpha=0.6, label="Test 1"),
                        Patch(facecolor="0.5", alpha=0.25, hatch="/////", label="Test 2")],
               loc="lower left", ncol=1, handlelength=1.2)
@@ -182,7 +205,7 @@ def _panel_c(genes, tests):
         "c genes": plotted[["inheritance_category", "n_variants", "log_odds_t1", "log_odds_t2"]].rename(columns={
             "n_variants": "PTCs", "log_odds_t1": "Test 1 ln OR", "log_odds_t2": "Test 2 ln OR"}),
         "c tests": tests.loc[tests["comparison"].str.startswith("Test")].assign(
-            test="two-sided Mann-Whitney U"),
+            test="two-sided Mann-Whitney U", U=[u["log_odds_t1"], u["log_odds_t2"]]),
     })
     return fig
 
@@ -206,11 +229,14 @@ def _panel_d(robust, tests):
     ax.set_xticks(x, list(INHERITANCE))
     ax.set_ylabel("Genes passing both FDR filters")
     p = tests.set_index("comparison")["p_value"].iloc[2]
-    ax.set_title(f"Dominant- vs recessive-only: P = {p:.2f}", loc="left", fontsize=figstyle.SMALL_PT)
+    odds_ratio = _fisher_odds_ratio(robust)
+    ax.set_title(f"Dominant- vs recessive-only: OR = {odds_ratio:.2f}, P = {p:.2f}", loc="left",
+                 fontsize=figstyle.SMALL_PT)
     ax.legend(loc="upper left", bbox_to_anchor=(1.0, 1.0), handlelength=1.2)
     figstyle.attach_data(fig, {
         "d gene counts": robust,
-        "d test": tests.loc[tests["comparison"].str.startswith("Robust")].assign(test="two-sided Fisher exact"),
+        "d test": tests.loc[tests["comparison"].str.startswith("Robust")].assign(
+            test="two-sided Fisher exact", odds_ratio=odds_ratio),
     })
     return fig
 
