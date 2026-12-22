@@ -195,9 +195,9 @@ def _panel_a(raw_dms):
         fit = _stop_traces(ax, data, "PTC", lines=True)
         fits.append(fit.assign(exon_length=length))
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
-        n = data.groupby("stop_type")["fitness"].count()
-        ax.set_title(f"{_length_label(length)} exon (n = {n.min()}–{n.max()})" if n.nunique() > 1
-                     else f"{_length_label(length)} exon (n = {n.iloc[0]})", loc="left")
+        n = data.groupby("stop_type")["fitness"].count().reindex(list(DMS_LE_raw.STOP_COLORS))
+        ax.set_title(f"{_length_label(length)} exon (n = {n.iloc[0]})" if n.nunique() == 1
+                     else f"{_length_label(length)} exon (n = {', '.join(str(v) for v in n)})", loc="left")
     fig.supylabel("RNA level", fontsize=figstyle.BASE_PT)
     fig.supxlabel("PTC position, 5′ to 3′ (codon)", fontsize=figstyle.BASE_PT)
     fits = pd.concat(fits, ignore_index=True)

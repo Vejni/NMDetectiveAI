@@ -289,6 +289,8 @@ def _policy_panel(panel, data, label, colorbar):
         cbar.set_label("LOEUF decile", fontsize=figstyle.SMALL_PT, labelpad=1)
         cbar.ax.yaxis.set_label_position("left")
         cbar.ax.tick_params(labelsize=figstyle.SMALL_PT, length=1.5, pad=1)
+        ax.scatter([], [], s=6, color="#808080", label="LOEUF not available")
+        ax.legend(loc="upper left", bbox_to_anchor=(0.02, 0.6), handletextpad=0.2, borderaxespad=0)
     figstyle.attach_data(fig, {f"{panel} gene-level selection": data[POLICY_COLUMNS].rename(columns={
         "n_variants": "PTCs", "loeuf_decile": "LOEUF decile",
         "log_odds_t1": "Test 1 ln OR", "ci_lower_t1": "Test 1 95% CI lower", "ci_upper_t1": "Test 1 95% CI upper",

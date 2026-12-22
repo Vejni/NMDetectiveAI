@@ -326,14 +326,15 @@ def _panel_g(trinucleotide):
     for box in boxes["boxes"]:
         box.set_facecolor("#b3b3b3")
     ax.axhline(0, color="#d62728", linestyle=(0, (3, 2)), linewidth=0.6, zorder=0)
-    ax.set_xticks(range(1, len(codons) + 1), codons, rotation=90, fontsize=figstyle.SMALL_PT - 0.5)
+    sizes = [len(g) for g in groups]
+    ax.set_xticks(range(1, len(codons) + 1), [f"{c} ({n})" for c, n in zip(codons, sizes)], rotation=90,
+                  fontsize=figstyle.SMALL_PT - 0.5)
     ax.set_xlim(0.3, len(codons) + 0.7)
-    ax.set_xlabel("Codon immediately downstream of the PTC")
+    ax.set_xlabel("Codon immediately downstream of the PTC (n)")
     ax.set_ylabel("Observed − predicted RNA level")
     counts = pd.Series([len(g) for g in groups], index=codons)
-    ax.set_title(f"n = {counts.min()}–{counts.max()} variants per codon "
-                 f"({len(trinucleotide):,} variants, {trinucleotide['gene'].nunique()} genes)",
-                 loc="left")
+    ax.set_title(f"{len(trinucleotide):,} variants in {trinucleotide['gene'].nunique()} genes; "
+                 "variants per codon in parentheses", loc="left")
     figstyle.attach_data(fig, {
         "g residuals": trinucleotide.rename(columns={
             "PTCposition": "PTC position (codon)", "nt1to3_downPTC": "downstream codon",
@@ -373,6 +374,9 @@ def _panel_h(hexamers):
         ax.set_title(f"Hexamer {hexamer}")
     axes[0].set_ylabel("Mutation")
     axes[1].set_xlabel("Position after UGA (reference nucleotide)")
+    from matplotlib.patches import Patch
+    axes[-1].legend(handles=[Patch(facecolor="#d0d0d0", label="Reference")], loc="upper right",
+                    bbox_to_anchor=(1.0, -0.22), handlelength=1, handleheight=1, borderaxespad=0)
     sm = ScalarMappable(norm=norm, cmap=cmap)
     cbar = fig.colorbar(sm, ax=list(axes), shrink=0.45, aspect=14, pad=0.03)
     cbar.solids.set_rasterized(False)

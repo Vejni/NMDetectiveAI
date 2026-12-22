@@ -162,3 +162,10 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - c, d: the dominant- vs recessive-only P values moved from the titles into a short line above each plot.
 - e: n PTCs per ClinGen class added (editor: exact n for 10e). The AI-class thresholds are dotted and coloured as in ED 9. Axis labels state what is plotted.
 - Text: ED 10 legend. States the tests behind the P values (two-sided Mann–Whitney U; two-sided Fisher's exact), and defines the box plots and violins (editor: 10c, 10e).
+
+### Extended Data review against the author checklist (all ED figures)
+- All ten pass the automated checks: 180 mm wide, ≤185 mm tall, Arial only and embedded, no bitmaps, text 5–7 pt, ≤2.7 MB. Legends are 147–247 words including the title.
+- ED 6a: n per exon length given as exact counts per stop codon ("n = 4, 4, 3"); it was a range ("3–4"). The checklist asks for precise n, not ranges.
+- ED 7g: n per codon given in each tick label ("AAA (188)"); it was a range ("33–408").
+- ED 7h: in-figure key for the grey reference cells. ED 9f: in-figure key for genes without a LOEUF decile. Both were defined only by colour words in the legends.
+- Legends: ED 2 (j–l) and ED 10 (c, d) now state that P values are not adjusted for multiple testing. Colour words removed from the ED 7, 8 and 9 legends where an in-figure key covers them.
