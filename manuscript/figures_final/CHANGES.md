@@ -87,3 +87,14 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Extended Data Fig. 7 reordered to its main-text citation order (every panel must be cited, in order; SpliceAI was cited first but was 7g): a SpliceAI (was g), b-d genome-wide clusters (was a-c), e-f reinitiation DMS (was d-e), g downstream codon (was f), h hexamers (new, from submitted Fig. 5h, values from the submitted Source Data). `extended_data_e7.py` redraws it; the SpliceAI key, which was drawn empty, now shows acceptor/donor.
 - Text: main-text ED 7 citations: SpliceAI 7g -> 7a; clusters 7a–c -> 7b–d; reinitiation 7d–e -> 7e–f; local context "7d,e" -> "7e,f"; downstream sequence "7f" -> "7g–h" (adds the first citation of the hexamer panel). Supplementary Notes and ED 7 legend relettered the same way, with (h) added for the hexamers.
 - Text: Results, 4PL paragraph: "(Fig. 2g, Extended Data Fig. 5e–h)" -> "5c–h". ED 5c-d (BRCA2 and TP53 penultimate-exon predictions) were not cited anywhere in the main text (every panel must be cited, in order).
+
+### Extended Data Fig. 1
+- Downstream steps redrawn from the preprocessing run that produced the training data (`reports/tables/data/PTC/*_cv_phase3_profile_aware_no_tpm_chr1_chr17_preprocessing_stats.csv`, model ihbzg81o). The submitted panels came from a later re-run (25 Aug) and so did not match the training data:
+  - final counts were 12,275 / 1,176 / 666 PTCs; they are now 12,984 / 1,175 / 664, as in Fig. 1a;
+  - that re-run filtered on tumour purity/ploidy (1,750 somatic PTCs removed), while the training data, as the Methods describe, uses purity and ploidy only as regression covariates;
+  - it also showed a separate mappability step; all training PTCs lie in high-mappability regions (checked with bedtools), so the text holds.
+  The upstream half, and every ED 1 number cited in the text, is unchanged.
+- Rebuilt at 180 × 185 mm, with Arial text at 5–6 pt. It was 473 × 401 mm in DejaVu Sans, which put the text at about 3 pt at print width.
+- Count bars drawn in greys (all variants, SNVs, indels), defined in a key. They had used the same pink and blue as the NMD-evading and NMD-triggering lines, and no key covered the bars.
+- Cohort names moved into the y-axis labels. Count axes use millions/thousands instead of 1e6/1e4. Step labels each fit on one line.
+- Source Data: one sheet per panel, including the step labels as plotted.

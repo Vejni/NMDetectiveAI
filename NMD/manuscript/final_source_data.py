@@ -106,6 +106,7 @@ CONTENTS = {
     "Fig4": [_fig4a_library_counts, "b", "c", "d", "e", "f", "g", "h"],
     "Fig5": [_fig5a_library_counts, "b", "c", "d", "e", "g", "h"],  # 5f blots: Fig5f_uncropped_blots.pdf
     "Fig6": ["a", "b", "c", "d", "e", "f", "g", "h"],
+    "FigE1": ["a", "b", "c"],
 }
 
 

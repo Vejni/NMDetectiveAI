@@ -367,6 +367,167 @@ def plot_from_tables(datasets_dict, paths):
 
 
 # ============================================================================
+# FINAL (JOURNAL) FORMAT: one 180-mm panel per cohort
+# ============================================================================
+
+FINAL_FIGURE = "FigE1"
+FINAL_PANELS = {"a": "somatic_TCGA", "b": "germline_TCGA", "c": "GTEx"}
+FINAL_TITLES = {
+    "somatic_TCGA": "Somatic TCGA",
+    "germline_TCGA": "Germline TCGA",
+    "GTEx": "GTEx",
+}
+# Bars in greys so that pink/blue mean only the NMD class of the efficiency lines.
+BAR_SNV = "#5f5f5f"
+BAR_INDEL = "#c8c8c8"
+BAR_ALL = "#9a9a9a"
+
+
+FINAL_STEP_LABELS = {
+    "Coefficient of\nvariation > 0.5": "Coefficient of variation > 0.5",
+    "Expression/CV\nlenient": "Expression/CV (lenient)",
+    "Expression/CV\nstrict holdout": "Expression/CV (strict, holdout)",
+    "Purity/ploidy\njoined": "Purity/ploidy joined",
+}
+
+
+def _final_step_labels(steps):
+    """Single-line step labels (two-line labels collide at 45 degrees)."""
+    labels = _step_labels(steps)
+    return [
+        FINAL_STEP_LABELS.get(label, label).replace("\n", " ").replace("<=", "≤")
+        .replace(" Excluded", " excluded").replace(" Filtered", " filtered")
+        for label in labels
+    ]
+
+
+def plot_final_panel(data, dataset, show_key):
+    """One cohort: retained counts (bars) and NMD efficiency (lines) per preprocessing step."""
+    from matplotlib.patches import Patch
+    from NMD.manuscript import figstyle
+
+    panel = next(key for key, value in FINAL_PANELS.items() if value == dataset)
+    handoff = data.index[data["source"].eq("Upstream filtering")][-1]
+    phases = (
+        ("Upstream filtering", data.iloc[: handoff + 1], 1e6, "millions"),
+        ("Final dataset preprocessing", data.iloc[handoff:], 1e3, "thousands"),
+    )
+    fig, count_axes = figstyle.figure(
+        FINAL_FIGURE, panel, ncols=2,
+        gridspec_kw={"width_ratios": [len(phases[0][1]), len(phases[1][1])]},
+    )
+    efficiency_axes = [axis.twinx() for axis in count_axes]
+    colors = {"evading": COLOR_INDEL, "triggering": COLOR_SNV}
+
+    for (phase, phase_data, scale, unit), count_axis, eff_axis in zip(
+        phases, count_axes, efficiency_axes
+    ):
+        x = np.arange(len(phase_data))
+        unsplit = phase_data["n_snvs"].isna().to_numpy()
+        count_axis.bar(x[unsplit], phase_data.loc[unsplit, "n_total"] / scale,
+                       width=0.75, color=BAR_ALL, linewidth=0)
+        count_axis.bar(x[~unsplit], phase_data.loc[~unsplit, "n_snvs"] / scale,
+                       width=0.75, color=BAR_SNV, linewidth=0)
+        count_axis.bar(x[~unsplit], phase_data.loc[~unsplit, "n_indels"] / scale,
+                       bottom=phase_data.loc[~unsplit, "n_snvs"] / scale,
+                       width=0.75, color=BAR_INDEL, linewidth=0)
+        count_axis.set_ylim(0, (phase_data["n_total"].max() / scale) * 1.05)
+        count_axis.set_ylabel(f"Variants retained ({unit})", labelpad=1)
+        if phase == "Upstream filtering":
+            count_axis.set_ylabel(f"{FINAL_TITLES[dataset]}\nvariants retained ({unit})", labelpad=1)
+        count_axis.set_title(phase, fontsize=figstyle.BASE_PT, pad=2)
+        count_axis.set_xticks(x)
+        count_axis.set_xticklabels(
+            _final_step_labels(phase_data["step"]), rotation=45, ha="right",
+            rotation_mode="anchor", fontsize=5,
+        )
+        count_axis.tick_params(axis="x", length=1.5, pad=1)
+        count_axis.set_xlim(-0.6, len(phase_data) - 0.4)
+
+        for classification, color in colors.items():
+            if phase == "Upstream filtering":
+                eff_axis.plot(x, phase_data[f"{classification}_all_median"], color=color,
+                              marker="D", markersize=2.2, linewidth=0.8)
+                continue
+            for variant_type, face in (("snv", color), ("indel", "white")):
+                prefix = f"{classification}_{variant_type}"
+                eff_axis.fill_between(x, phase_data[f"{prefix}_ci_lower"],
+                                      phase_data[f"{prefix}_ci_upper"],
+                                      color=color, alpha=0.18, linewidth=0)
+                eff_axis.plot(x, phase_data[f"{prefix}_mean"], color=color, marker="o",
+                              markersize=2.4, markerfacecolor=face, markeredgecolor=color,
+                              markeredgewidth=0.6, linewidth=0.8)
+        eff_axis.axhline(0, color="black", linestyle=(0, (3, 2)), linewidth=0.5)
+
+    limits = [axis.get_ylim() for axis in efficiency_axes]
+    shared = (min(low for low, _ in limits), max(high for _, high in limits))
+    for eff_axis in efficiency_axes:
+        eff_axis.set_ylim(shared)
+    efficiency_axes[0].tick_params(right=False, labelright=False)
+    efficiency_axes[0].spines["right"].set_visible(False)
+    efficiency_axes[1].spines["right"].set_visible(True)
+    efficiency_axes[1].set_ylabel("NMD efficiency", labelpad=2)
+
+    # Pipeline break between the two segments, on the shared baseline.
+    size = 0.012
+    for axis, x0 in ((count_axes[0], 1.0), (count_axes[1], 0.0)):
+        axis.plot((x0 - size, x0 + size), (-size * 3, size * 3), transform=axis.transAxes,
+                  color="black", linewidth=0.5, clip_on=False)
+
+    if show_key:
+        handles = [
+            Patch(color=BAR_ALL, label="Variants (all)"),
+            Patch(color=BAR_SNV, label="SNVs"),
+            Patch(color=BAR_INDEL, label="Indels"),
+            Line2D([], [], color=COLOR_INDEL, linewidth=0.8, label="NMD-evading"),
+            Line2D([], [], color=COLOR_SNV, linewidth=0.8, label="NMD-triggering"),
+            Line2D([], [], color="0.3", marker="D", markersize=2.2, linestyle="none",
+                   label="Median, all variants"),
+            Line2D([], [], color="0.3", marker="o", markersize=2.4, linestyle="none",
+                   label="Mean, SNVs"),
+            Line2D([], [], color="0.3", marker="o", markersize=2.4, markerfacecolor="white",
+                   markeredgewidth=0.6, linestyle="none", label="Mean, indels"),
+            Patch(color="0.3", alpha=0.18, linewidth=0, label="95% CI of mean"),
+        ]
+        fig.legend(handles=handles, loc="outside upper center", ncol=9,
+                   columnspacing=1.0, handlelength=1.2)
+
+    sheet = data[SOURCE_DATA_COLUMNS].copy()
+    sheet.insert(1, "label (as plotted)", _final_step_labels(sheet["step"]))
+    figstyle.attach_data(fig, {f"{panel} {FINAL_TITLES[dataset]}": sheet})
+    return fig
+
+
+# The preprocessing run that produced the model's training data (checkpoint ihbzg81o; final
+# counts 12,984 / 1,175 / 664 as in Fig. 1a). The submitted figure showed a later re-run
+# (25 Aug) with a purity/ploidy filter that the training data did not use.
+TRAINING_RUN = "_cv_phase3_profile_aware_no_tpm_chr1_chr17"
+
+
+def process_training_run():
+    """Upstream summaries joined to the step statistics of the training-data run."""
+    colleague = pd.read_csv(COLLEAGUE_SOURCE_FILE, sep="\t", na_values="NA")
+    cohorts = {"somatic_TCGA": "somatic_TCGA", "germline_TCGA": "germline_TCGA", "GTEx": "germline_GTEx"}
+    datasets = {}
+    for dataset, cohort in cohorts.items():
+        current = pd.read_csv(TABLES_DIR / "data" / "PTC" / f"{dataset}{TRAINING_RUN}_preprocessing_stats.csv")
+        datasets[dataset] = _combine_preprocessing_phases(
+            current, colleague.loc[colleague["Cohort"].eq(cohort)].copy()
+        )
+    return datasets
+
+
+def main_final(regenerate=False):
+    """Extended Data Fig. 1 in journal format, from the training-data preprocessing run."""
+    from NMD.manuscript import figstyle
+
+    datasets = process_training_run()
+    for panel, dataset in FINAL_PANELS.items():
+        fig = plot_final_panel(datasets[dataset], dataset, show_key=(panel == "a"))
+        figstyle.save(fig, FINAL_FIGURE, panel)
+
+
+# ============================================================================
 # MAIN FUNCTION
 # ============================================================================
 
