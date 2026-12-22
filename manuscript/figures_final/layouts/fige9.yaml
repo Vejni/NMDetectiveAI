@@ -1,0 +1,14 @@
+# Extended Data Fig. 9 layout (mm, top-left origin).
+figure: FigE9
+width_mm: 180
+height_mm: 168
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - {name: key, x: 0, y: 0, w: 180, h: 4, letters: []}
+  - {name: a, x: 0, y: 4, w: 90, h: 42, letters: [[a, 0, 0]]}
+  - {name: b, x: 90, y: 4, w: 90, h: 42, letters: [[b, 0, 0]]}
+  - {name: c, x: 0, y: 47, w: 90, h: 42, letters: [[c, 0, 0]]}
+  - {name: d, x: 90, y: 47, w: 90, h: 42, letters: [[d, 0, 0]]}
+  - {name: e, x: 0, y: 90, w: 90, h: 78, letters: [[e, 0, 0]]}
+  - {name: f, x: 90, y: 90, w: 90, h: 78, letters: [[f, 0, 0]]}

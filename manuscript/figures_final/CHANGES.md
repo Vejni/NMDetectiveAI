@@ -149,3 +149,9 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - e, f: GTEx is orange in e–i; in e and f it was green, the same as the B+ fit. The training points are visible, and the branch n per dataset is printed.
 - g: the fitted surface and training PTCs are now vector (no bitmap). The surface grid is 80 × 80 instead of 160 × 160, to keep the file small.
 - Text: ED 8 legend. Defines bins, samples, n and box plots.
+
+### Extended Data Fig. 9
+- Rebuilt at 180 × 168 mm in Arial 5.5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE9.xlsx`). Plot titles removed; one shared key. AI-class thresholds are drawn the same way in a–d (dotted). Plotted values unchanged.
+- c, d: the rule class, n and median per AI class are printed in the empty middle of each plot, clear of the threshold lines.
+- e, f: drawn like Fig. 6e. Test 1 is a filled circle and Test 2 an open circle; Test 2 was a faded square. CI caps removed. Gene labels "GENE (PTCs)" (were "#PTCs="). The LOEUF colour bar sits inside f.
+- Text: ED 9 legend. Point = ln OR estimate, bars = 95% Wald CI (editor: centre and n for 9e–f). Gives n per panel and the threshold values.
