@@ -155,3 +155,10 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - c, d: the rule class, n and median per AI class are printed in the empty middle of each plot, clear of the threshold lines.
 - e, f: drawn like Fig. 6e. Test 1 is a filled circle and Test 2 an open circle; Test 2 was a faded square. CI caps removed. Gene labels "GENE (PTCs)" (were "#PTCs="). The LOEUF colour bar sits inside f.
 - Text: ED 9 legend. Point = ln OR estimate, bars = 95% Wald CI (editor: centre and n for 9e–f). Gives n per panel and the threshold values.
+
+### Extended Data Fig. 10
+- Rebuilt at 180 × 112 mm in Arial 5.5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE10.xlsx`). Plot titles removed. Statistics printed to 2 decimals (r = 0.328 -> 0.33, as in Fig. 6e). Plotted values unchanged.
+- b: r printed on each bar next to n.
+- c, d: the dominant- vs recessive-only P values moved from the titles into a short line above each plot.
+- e: n PTCs per ClinGen class added (editor: exact n for 10e). The AI-class thresholds are dotted and coloured as in ED 9. Axis labels state what is plotted.
+- Text: ED 10 legend. States the tests behind the P values (two-sided Mann–Whitney U; two-sided Fisher's exact), and defines the box plots and violins (editor: 10c, 10e).
