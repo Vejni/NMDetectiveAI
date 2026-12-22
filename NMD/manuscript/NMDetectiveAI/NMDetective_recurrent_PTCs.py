@@ -118,7 +118,9 @@ def make_annotation(row):
     gene_name = row['gene_name']
     ref_aa = str(row["fasta_sequence_wt"][(ptc_pos-1):(ptc_pos+2)]).upper()
     ref_aa = CODON_TABLE[ref_aa]
-    aa_change = f"{ref_aa}{(ptc_pos - 1) // 3 + 1}X"  # 1-based codon number
+    # Codon numbered from 0 (e.g. PTEN R232X is codon 233 in 1-based numbering); kept as in
+    # the submitted figure and Source Data, and stated in the legend.
+    aa_change = f"{ref_aa}{(ptc_pos-1) // 3}X"
     label = f"{gene_name} ({aa_change})"
     return label
 
@@ -536,7 +538,7 @@ def plot_from_table(df_plot):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
     """Generate recurrent PTC scatter plot.
 

@@ -403,8 +403,17 @@
         <mxCell id="YzxdzPsU_amptG9OzWHl-170" parent="1" style="triangle;whiteSpace=wrap;html=1;rotation=90;fontStyle=0;strokeWidth=2;fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;" value="" vertex="1">
           <mxGeometry height="27" width="20" x="1040" y="-932" as="geometry"/>
         </mxCell>
-        <mxCell id="YzxdzPsU_amptG9OzWHl-171" parent="1" style="verticalLabelPosition=bottom;sketch=0;html=1;fillColor=#fff2cc;strokeColor=#d6b656;verticalAlign=top;pointerEvents=1;align=center;shape=mxgraph.cisco_safe.people_places_things_icons.icon2;fontFamily=Arial;" value="" vertex="1">
-          <mxGeometry height="41" width="50" x="196" y="-921" as="geometry"/>
+        <mxCell id="gtex-person-back-body" parent="1" style="shape=or;direction=north;fillColor=#fff2cc;strokeColor=#d6b656;html=1;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="24" width="30" x="214" y="-905" as="geometry"/>
+        </mxCell>
+        <mxCell id="gtex-person-back-head" parent="1" style="ellipse;fillColor=#fff2cc;strokeColor=#d6b656;html=1;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="15" width="15" x="221" y="-921" as="geometry"/>
+        </mxCell>
+        <mxCell id="gtex-person-front-body" parent="1" style="shape=or;direction=north;fillColor=#fff2cc;strokeColor=#d6b656;html=1;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="19" width="30" x="197" y="-899" as="geometry"/>
+        </mxCell>
+        <mxCell id="gtex-person-front-head" parent="1" style="ellipse;fillColor=#fff2cc;strokeColor=#d6b656;html=1;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="16" width="16" x="204" y="-914" as="geometry"/>
         </mxCell>
         <mxCell id="YzxdzPsU_amptG9OzWHl-186" connectable="0" parent="1" style="group;fontFamily=Arial;" value="" vertex="1">
           <mxGeometry height="60" width="60" x="191" y="-1135" as="geometry"/>

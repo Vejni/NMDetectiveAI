@@ -233,7 +233,7 @@ def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
                      gtex_merged: pd.DataFrame):
     """Fig. 1d-f at final size, in a row: split-half (d), somatic vs germline TCGA (e), somatic TCGA vs GTEx (f).
 
-    Densities are KDEs per NMD group; f also shows its 9 PTCs as small crosses.
+    Densities are KDEs per NMD group.
     rho is Spearman over all points shown (d: pooled over the 100 random splits).
     """
     fig, axes = figstyle.figure("Fig1", "def", ncols=3)
@@ -250,9 +250,6 @@ def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
             group_data = data[data['nmd_group'] == group]
             sns.kdeplot(x=group_data[xcol], y=group_data[ycol], color=GROUP_COLORS[group],
                         alpha=0.6, fill=True, levels=5, ax=ax, linewidths=0)
-            if index == 2:
-                ax.scatter(group_data[xcol], group_data[ycol], marker="x", s=5, linewidth=0.4,
-                           color=GROUP_COLORS[group], alpha=0.7, zorder=3)
         ax.plot(limits, limits, color="0.4", linestyle="--", linewidth=0.5, zorder=0)
         rho, _ = spearmanr(data[xcol], data[ycol])
         n = len(data) // n_rep
@@ -365,7 +362,7 @@ def prepare_overlap_data(somatic_df: pd.DataFrame):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
     """Generate interreplicate correlation figure.
 
