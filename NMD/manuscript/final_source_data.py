@@ -59,10 +59,30 @@ def _fig2bc_library_counts() -> dict[str, pd.DataFrame]:
     return {"2b": b, "2c": c}
 
 
+def _fig3a_library_counts() -> dict[str, pd.DataFrame]:
+    """Fig. 3a: PTCs per exon length in the BRCA1 long-exon library as sequenced (n = 981).
+    The 2,000-nt exon was sequenced separately (Oxford Nanopore) and is not part of the 981."""
+    from NMD.config import RAW_DATA_DIR
+
+    raw = pd.read_csv(RAW_DATA_DIR / "DMS" / "LE.csv")
+    ont = pd.read_csv(RAW_DATA_DIR / "DMS" / "ONT_tbl.csv")
+    counts = raw["exon_length"].str.replace("bps", "").astype(int).value_counts().sort_index()
+    table = pd.DataFrame({"Exon length (nt)": counts.index, "PTCs sequenced": counts.to_numpy(),
+                          "Library": "BRCA1 minigene, Illumina"})
+    table = pd.concat([table, pd.DataFrame([
+        {"Exon length (nt)": 2000, "PTCs sequenced": len(ont),
+         "Library": "BRCA1 minigene, Oxford Nanopore (sequenced separately; not in n = 981)"},
+        {"Exon length (nt)": "Shown in panel (n)", "PTCs sequenced": int(counts.sum()),
+         "Library": "Illumina library, all exon lengths"},
+    ])], ignore_index=True)
+    return {"3a": table}
+
+
 # Panel order per figure: a schematic builder, or the name of a panel's recorded data
 CONTENTS = {
     "Fig1": [lambda: {"1a": _fig1a_dataset_counts()}, "b", "c", "def", "g"],
     "Fig2": [_fig2bc_library_counts, "de", "f", "g"],
+    "Fig3": [_fig3a_library_counts, "b", "c", "d", "e", "f", "g"],
 }
 
 

@@ -17,6 +17,7 @@ import warnings
 warnings.filterwarnings('ignore')
 
 from NMD.config import TABLES_DIR, COLOURS
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -106,11 +107,10 @@ def process_data():
 # ============================================================================
 
 def plot_correlations(source_data):
-    """Create correlation barplot."""
-    logger.info("Creating PC correlations plot...")
-    
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    
+    """Fig. 3f: Spearman correlation of exon features with the PC1 and PC2 scores
+    (2,598 exons)."""
+    fig, ax = figstyle.figure("Fig3", "f")
+
     pcs = [f'PC{i+1}' for i in range(N_PCS)]
     features = [
         'CDS exon length',
@@ -123,43 +123,34 @@ def plot_correlations(source_data):
         'Linear fit R²',
     ]
     x_positions = np.arange(len(pcs))
-    width = 0.12
-    
-    # Get correlations for each feature
-    colors = [
-        COLOURS[index % len(COLOURS)] for index in range(len(features))
-    ] if COLOURS else [f'C{index}' for index in range(len(features))]
-    
+    width = 0.11
+    colors = [COLOURS[index % len(COLOURS)] for index in range(len(features))]
+
+    rows = []
     for i, (feature, color) in enumerate(zip(features, colors)):
-        corrs = source_data[source_data['feature'] == feature]['correlation'].values
+        sub = source_data[source_data['feature'] == feature].set_index('PC').loc[pcs]
+        corrs = sub['correlation'].to_numpy()
         offset = (i - (len(features) - 1) / 2) * width
-        bars = ax.bar(x_positions + offset, corrs, width, 
-                      label=feature, color=color, alpha=0.8)
-        
-        # Add value labels on bars
+        bars = ax.bar(x_positions + offset, corrs, width, label=feature, color=color,
+                      alpha=0.85, linewidth=0)
         for bar in bars:
             height = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.2f}',
-                    ha='center', va='bottom' if height >= 0 else 'top',
-                    fontsize=9, fontweight='bold')
-    
-    ax.set_xlabel('Principal Component', fontsize=14, fontweight='bold')
-    ax.set_ylabel(r'Spearman $\rho$', fontsize=14, fontweight='bold')
+            ax.text(bar.get_x() + bar.get_width() / 2, height + (0.02 if height >= 0 else -0.02),
+                    f'{height:.2f}'.replace('-', '\u2212'), rotation=90, ha='center',
+                    va='bottom' if height >= 0 else 'top', fontsize=5)
+        for pc, rho in zip(pcs, corrs):
+            rows.append({'feature': feature, 'PC': pc, 'Spearman rho': rho})
+
+    ax.set_xlabel('Principal component')
+    ax.set_ylabel(r'Spearman $\rho$')
     ax.set_xticks(x_positions)
     ax.set_xticklabels(pcs)
-    ax.legend(fontsize=10, loc='upper center', bbox_to_anchor=(0.5, -0.25), ncol=2)
-    ax.axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.5)
+    ax.set_ylim(-0.95, 1.0)
+    ax.axhline(y=0, color='black', linestyle='-', linewidth=0.5, alpha=0.6)
     ax.grid(True, alpha=0.2, axis='y')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.tick_params(labelsize=12)
-
-    # add title in bold
-    ax.set_title('Correlation of exon features with PCs', 
-                fontsize=16, fontweight='bold')
-    
-    plt.tight_layout(rect=(0, 0.26, 1, 1))
+    fig.legend(loc='outside lower center', ncol=2, handlelength=0.9, columnspacing=0.8,
+              labelspacing=0.2, fontsize=5)
+    figstyle.attach_data(fig, {'3f': pd.DataFrame(rows)})
     return fig
 
 
@@ -170,40 +161,34 @@ def plot_correlations(source_data):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate PC correlations figure.
+    """Generate Fig. 3f.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
     )
-    
+
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         source_data = pd.read_csv(paths.source_data)
     else:
         logger.info("Loading PCA results and computing correlations...")
         source_data = process_data()
-        
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         source_data.to_csv(paths.source_data, index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
+
     fig = plot_correlations(source_data)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-    
-    logger.success("PC correlations plot complete!")
+    pdf = figstyle.save(fig, "Fig3", "f")
+    logger.success(f"Fig. 3f saved: {pdf}")
 
 
 if __name__ == "__main__":

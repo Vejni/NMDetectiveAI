@@ -7,6 +7,7 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Every data panel is redrawn from the Source Data submitted with the manuscript (`trash/figs_source_data/`, identical to `manuscript/figures/source_data/`), not recomputed; the interim TCGA tables were overwritten on 25 Aug by an unused preprocessing run and no longer reproduce the submitted values.
 - Source Data: one workbook per figure in `manuscript/figures_final/source_data/` (the upload set). Each panel script records exactly what it draws (points, curves, bands, annotated points, printed statistics) when it saves the panel, and `final_source_data.py` joins these in panel order with a Contents sheet, so the workbook always matches the figure. Values are those of the submitted Source Data; the layout differs (e.g. 2d-e now include the plotted LOESS, bootstrap band and 4PL curves, 1g gives error-bar ends only for the five annotated variants, 2f lists per-gene R² instead of histogram bins).
 - Figures are now rebuilt as one vector PDF per figure at 180 mm wide, Arial 5.5-7 pt, panels placed at final size without rescaling (journal format requirement; the submitted files were flattened 150 dpi TIFFs assembled in Office, with panel letters in Aptos and text down to 3-4 pt).
+- Plot titles removed from data panels (Figs 2-6); what each panel shows is stated in the legend. Schematic titles are kept.
   New code: `NMD/manuscript/figstyle.py`, `assemble.py`, `export_drawio.py`, `final_source_data.py`, layouts in `manuscript/figures_final/layouts/`.
 
 ## Figure 1
@@ -29,3 +30,12 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Text: Results, 50-nt paragraph, "P < 0.01 for both genes" replaced by the test and exact P (two-sided Mann-Whitney U on analysed DMS RNA levels, PTCs > 54 nt vs <= 42 nt upstream of the junction): ATP7A P = 4.8 × 10⁻¹⁹ (n = 189 vs 33), BRCA1 P = 2.1 × 10⁻¹⁷ (n = 167 vs 33). No code for the original test was found in the repository.
 - Text: long-exon counts made consistent with 2b and the analysed data (Results 948 and Methods 950 matched neither 981 sequenced nor 900 analysed).
 - Text: Supplementary Methods, 4PL paragraph: parameters renamed to lower case a, d, c, b and their descriptions corrected (A was described as the minimum asymptote and D as the maximum; in y = d + (a − d)/(1 + (x/c)^b), a is the upstream plateau and d the junction-proximal plateau).
+
+## Figure 3
+- 3b: one shared key instead of a five-line key in each facet. Each facet now prints its own n and fits as text: the DMS and TCGA fits at the top, the NMDetective-AI agreement at the bottom. The old keys covered data, and TCGA n was not given anywhere.
+- 3b-c: "AI predictions", "AI prediction" and "AI raw-DMS ρ / AI LOESS shape r²" now read "NMDetective-AI" and "NMDetective-AI vs DMS: ρ, shape r²". 3c also uses one key and one marker per series in both rows; DMS and NMDetective-AI used to change marker between the intercept and slope rows.
+- 3d: labels moved off their exons, with leader lines. Centred on the points, they hid the BRCA2 ex9/ex10 circles, and "ACTB CDS ex3" was cut off at the right edge. The colour bar is now labelled 500-10,000 instead of 10³/10⁴, and it is vector (it was rasterized).
+- 3f: bar values rotated so that they no longer overlap at final size.
+- 3g: y axis now reads "Predicted NMD efficiency", because these are NMDetective-AI curves (same label as 2g). Keys moved into the empty band of each facet (they covered the curves); the facets share the y axis.
+- 3g Source Data: curves rebuilt from the per-exon prediction tables (`reports/tables/LE/`). The submitted workbook stored each curve as printed numpy text, and the 1,449-position IGSF10 curve was cut to its first and last values ("..."). The other 11 curves match the submitted values exactly.
+- Text: Results, long-exon paragraph: "by only 0.02 units in the 3,426-nt exon (Fig. 3c)" should be 0.002 (3c: DMS slope 0.0019 per 100 nt at 3,426 nt; 0.019 is the 2,500-nt slope).

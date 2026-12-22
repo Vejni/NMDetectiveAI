@@ -15,6 +15,7 @@ import warnings
 warnings.filterwarnings('ignore')
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -70,33 +71,25 @@ def process_data():
 # ============================================================================
 
 def plot_pc_curves(source_data):
-    """Create principal component curves plot."""
-    logger.info("Creating PC curves plot...")
-    
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    
-    x = source_data['relative_position'].values
+    """Fig. 3e: PC1 and PC2 loadings along the relative PTC position in the exon."""
+    fig, ax = figstyle.figure("Fig3", "e")
+
+    x = source_data['relative_position'].to_numpy()
     colours = ['#ff9e9d', '#022778']
-    
+    table = pd.DataFrame({'relative position in exon': x})
     for i in range(N_PCS_TO_SHOW):
-        pc_curve = source_data[f'PC{i+1}_loading'].values
+        loading = source_data[f'PC{i+1}_loading'].to_numpy()
         variance = source_data[f'PC{i+1}_variance_explained'].iloc[0]
-        color = colours[i]
-        
-        ax.plot(x, pc_curve, linewidth=2.5, color=color, 
-               label=f'PC{i+1} ({variance*100:.1f}%)', alpha=0.85)
-    
-    ax.set_xlabel('Relative position in exon', fontsize=14, fontweight='bold')
-    ax.set_ylabel('Component loading', fontsize=14, fontweight='bold')
-    ax.legend(fontsize=12, loc='center left')
+        ax.plot(x, loading, linewidth=1.0, color=colours[i], alpha=0.9,
+                label=f'PC{i+1} ({variance*100:.1f}%)')
+        table[f'PC{i+1} loading'] = loading
+
+    ax.axhline(y=0, color='black', linestyle='--', alpha=0.4, linewidth=0.5)
+    ax.set_xlabel('Relative position in exon')
+    ax.set_ylabel('Component loading')
+    ax.legend(loc='center left')
     ax.grid(True, alpha=0.3)
-    ax.axhline(y=0, color='black', linestyle='--', alpha=0.4, linewidth=1.5)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.set_title('Curve type across principal components', 
-                fontsize=16, fontweight='bold')
-    
-    plt.tight_layout()
+    figstyle.attach_data(fig, {'3e': table})
     return fig
 
 
@@ -107,40 +100,34 @@ def plot_pc_curves(source_data):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate PC curves figure.
+    """Generate Fig. 3e.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
     )
-    
+
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         source_data = pd.read_csv(paths.source_data)
     else:
         logger.info("Loading PCA results...")
         source_data = process_data()
-        
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         source_data.to_csv(paths.source_data, index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
+
     fig = plot_pc_curves(source_data)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-    
-    logger.success("PC curves plot complete!")
+    pdf = figstyle.save(fig, "Fig3", "e")
+    logger.success(f"Fig. 3e saved: {pdf}")
 
 
 if __name__ == "__main__":

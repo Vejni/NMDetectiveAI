@@ -17,6 +17,7 @@ import warnings
 warnings.filterwarnings('ignore')
 
 from NMD.config import TABLES_DIR, COLOURS
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -105,80 +106,86 @@ def process_data():
 # PLOTTING
 # ============================================================================
 
+# Label positions (PC1, PC2 of the label anchor, horizontal alignment); a thin
+# leader line joins each label to its exon.
+LABEL_POSITIONS = {
+    ("DCHS2", 14): (-17.0, -5.07, 'left'),
+    ("ACTB", 3): (20.5, 1.4, 'right'),
+    ("SLFN12L", 2): (-3.5, 8.25, 'left'),
+    ("BRCA2", 9): (-20.0, 4.3, 'left'),
+    ("BRCA2", 10): (-10.5, 5.6, 'left'),
+    ("BRCA1", 9): (-3.0, 2.8, 'left'),
+    ("BRCA2", 13): (-2.0, -4.3, 'center'),
+    ("NOTCH1", 25): (4.5, -5.2, 'left'),
+    ("NOTCH1", 26): (6.0, -3.6, 'left'),
+}
+
+
 def plot_pca_scatter(source_data, variance_ratios):
-    """Create PCA scatter plot."""
-    logger.info("Creating PCA scatter plot...")
-    
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    
-    pc1 = source_data['PC1'].values
-    pc2 = source_data['PC2'].values
-    exon_lengths = source_data['exon_length'].values
-    
-    # Main scatter plot
-    scatter = ax.scatter(pc1, pc2, c=exon_lengths, cmap=COLORMAP, 
-                        s=MARKER_SIZE, alpha=MARKER_ALPHA, 
-                        norm=LogNorm(vmin=exon_lengths.min(), vmax=exon_lengths.max()),
-                        edgecolors='none', zorder=2)
-    
-    cbar = plt.colorbar(scatter, ax=ax, pad=0.02)
-    cbar.set_label('Exon length (nt)', fontsize=14, fontweight='bold')
-    
-    # Find and plot extreme points
-    pc1_min_idx = np.argmin(pc1)
-    pc1_max_idx = np.argmax(pc1)
-    pc2_min_idx = np.argmin(pc2)
-    pc2_max_idx = np.argmax(pc2)
-    
-    extreme_indices = {pc1_min_idx, pc1_max_idx, pc2_min_idx, pc2_max_idx}
-    
+    """Fig. 3d: PC1 and PC2 scores of the NMDetective-AI curves of 2,598 long CDS exons,
+    coloured by exon length. Orange: exons at the PC1/PC2 extremes; red: selected exons."""
+    fig, ax = figstyle.figure("Fig3", "d")
+
+    pc1 = source_data['PC1'].to_numpy()
+    pc2 = source_data['PC2'].to_numpy()
+    exon_lengths = source_data['exon_length'].to_numpy()
+
+    scatter = ax.scatter(pc1, pc2, c=exon_lengths, cmap=COLORMAP, s=1.5, alpha=MARKER_ALPHA,
+                         norm=LogNorm(vmin=exon_lengths.min(), vmax=exon_lengths.max()),
+                         edgecolors='none', zorder=2)
+    cbar = fig.colorbar(scatter, ax=ax, pad=0.01, fraction=0.05, aspect=25)
+    cbar.set_label('Exon length (nt)')
+    cbar.outline.set_linewidth(figstyle.LINE_PT)
+    cbar.ax.tick_params(which='both', width=figstyle.LINE_PT)
+    cbar.solids.set_rasterized(False)  # keep the colour scale vector
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
+    cbar.ax.yaxis.set_major_locator(FixedLocator([500, 1000, 2000, 5000, 10000]))
+    cbar.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:,.0f}'))
+    cbar.ax.yaxis.set_minor_formatter(NullFormatter())
+
+    annotated = []
+    extreme_indices = sorted({int(np.argmin(pc1)), int(np.argmax(pc1)),
+                              int(np.argmin(pc2)), int(np.argmax(pc2))})
     for idx in extreme_indices:
-        ax.scatter(pc1[idx], pc2[idx], s=MARKER_SIZE*3, 
-                  facecolors='none', edgecolors=EXTREME_COLOR, 
-                  linewidths=2.5, zorder=4)
-        gene_name = source_data.iloc[idx]['gene_name']
-        exon_num = int(source_data.iloc[idx]['cds_exon_number'])
-        label = f"{gene_name} CDS ex{exon_num}"
-        ax.annotate(label, 
-                   xy=(pc1[idx], pc2[idx]),
-                   xytext=(0, 0), textcoords='offset points',
-                   fontsize=10, fontweight='bold', ha='center', va='center',
-                   bbox=dict(boxstyle='round,pad=0.4', facecolor='white', 
-                            edgecolor=EXTREME_COLOR, alpha=0.9, linewidth=1.5),
-                   zorder=5)
-    
-    # Highlight specified genes
-    if HIGHLIGHT_GENES:
-        for gene_name, transcript_id, exon_idx in HIGHLIGHT_GENES:
-            mask = ((source_data['gene_name'] == gene_name) & 
-                   (source_data['transcript_id'] == transcript_id) &
-                   (source_data['exon_idx'] == exon_idx))
-            
-            if mask.any():
-                idx = np.where(mask)[0][0]
-                ax.scatter(pc1[idx], pc2[idx], s=MARKER_SIZE*3, 
-                          facecolors='none', edgecolors=HIGHLIGHT_COLOR, 
-                          linewidths=2.5, zorder=4)
-                label = f"{gene_name} CDS ex{exon_idx}"
-                ax.annotate(label, 
-                           xy=(pc1[idx], pc2[idx]),
-                           xytext=(0, 0), textcoords='offset points',
-                           fontsize=10, fontweight='bold', ha='center', va='center',
-                           bbox=dict(boxstyle='round,pad=0.4', facecolor='white', 
-                                    edgecolor=HIGHLIGHT_COLOR, alpha=0.9, linewidth=1.5),
-                           zorder=5)
-    
-    ax.set_xlabel(f'PC1 ({variance_ratios[0]*100:.1f}% variance)', 
-                 fontsize=14, fontweight='bold')
-    ax.set_ylabel(f'PC2 ({variance_ratios[1]*100:.1f}% variance)', 
-                 fontsize=14, fontweight='bold')
+        row = source_data.iloc[idx]
+        annotated.append((idx, f"{row['gene_name']} CDS ex{int(row['cds_exon_number'])}",
+                          EXTREME_COLOR, 'PC1/PC2 extreme', (row['gene_name'], int(row['cds_exon_number']))))
+    for gene_name, transcript_id, exon_idx in HIGHLIGHT_GENES:
+        mask = ((source_data['gene_name'] == gene_name)
+                & (source_data['transcript_id'] == transcript_id)
+                & (source_data['exon_idx'] == exon_idx)).to_numpy()
+        if mask.any():
+            idx = int(np.where(mask)[0][0])
+            annotated.append((idx, f"{gene_name} CDS ex{exon_idx}", HIGHLIGHT_COLOR,
+                              'selected exon', (gene_name, exon_idx)))
+
+    for idx, label, color, _, key in annotated:
+        tx, ty, ha = LABEL_POSITIONS.get(key, (pc1[idx], pc2[idx] + 1, 'center'))
+        ax.scatter(pc1[idx], pc2[idx], s=10, facecolors='none', edgecolors=color,
+                   linewidths=0.7, zorder=4)
+        ax.annotate(label, xy=(pc1[idx], pc2[idx]), xytext=(tx, ty), textcoords='data',
+                    ha=ha, va='center', fontsize=5,
+                    bbox=dict(boxstyle='round,pad=0.2', facecolor='white', edgecolor=color,
+                              linewidth=0.5, alpha=0.9),
+                    arrowprops=dict(arrowstyle='-', color=color, linewidth=0.4,
+                                    shrinkA=0, shrinkB=1.5),
+                    zorder=5)
+
+    ax.set_xlabel(f'PC1 ({variance_ratios[0]*100:.1f}% variance)')
+    ax.set_ylabel(f'PC2 ({variance_ratios[1]*100:.1f}% variance)')
     ax.grid(True, alpha=0.3)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.set_title('PCA of long exon NMD efficiency curves', 
-                fontsize=16, fontweight='bold')
-    
-    plt.tight_layout()
+    ax.set_ylim(-6, 9)
+
+    table = source_data[['gene_name', 'transcript_id', 'cds_exon_number', 'exon_length',
+                         'PC1', 'PC2']].copy()
+    table['annotation'] = ''
+    table['label'] = ''
+    for idx, label, _, kind, _ in annotated:
+        table.iloc[idx, table.columns.get_loc('annotation')] = kind
+        table.iloc[idx, table.columns.get_loc('label')] = label
+    variance = pd.DataFrame({'component': ['PC1', 'PC2'],
+                             'variance explained': variance_ratios})
+    figstyle.attach_data(fig, {'3d': table, '3d-e variance explained': variance})
     return fig
 
 
@@ -189,21 +196,21 @@ def plot_pca_scatter(source_data, variance_ratios):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate PCA scatter plot figure.
+    """Generate Fig. 3d.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
     )
-    
+
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         source_data = pd.read_csv(paths.source_data)
@@ -213,8 +220,6 @@ def main(
     else:
         logger.info("Loading PCA results...")
         source_data, variance_ratios = process_data()
-        
-        # Save source data with variance ratios as metadata row
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         metadata_row = pd.DataFrame({
             'gene_name': ['VARIANCE_RATIOS'],
@@ -227,15 +232,10 @@ def main(
         combined_data = pd.concat([source_data, metadata_row], ignore_index=True)
         combined_data.to_csv(paths.source_data, index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
+
     fig = plot_pca_scatter(source_data, variance_ratios)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-    
-    logger.success("PCA scatter plot complete!")
+    pdf = figstyle.save(fig, "Fig3", "d")
+    logger.success(f"Fig. 3d saved: {pdf}")
 
 
 if __name__ == "__main__":

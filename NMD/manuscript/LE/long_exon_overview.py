@@ -26,6 +26,7 @@ from NMD.config import (
     INTERIM_DATA_DIR,
     MODELS_DIR
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.models.NMDetectiveAI import NMDetectiveAI
 from NMD.modeling.SequenceDataset import SequenceDataset
@@ -46,7 +47,6 @@ MODEL_PATH = MODELS_DIR / "NMDetectiveAI.pt"
 
 # Exon lengths to plot (in order)
 SELECTED_EXON_LENGTHS = ['500bps', '750bps', '2500bps']
-PLOT_TITLE = "DMS long exon experiment vs PTCs in TCGA comparison by exon length"
 
 # Sublibrary ranges for PTC data matching
 SUBLIB_RANGES = {
@@ -73,7 +73,6 @@ DMS_COLOR = COLOURS[1]
 TCGA_COLOR = 'lightgray'
 PREDICTION_COLOR = CONTRASTING_2_COLOURS[1]  # Color for AI predictions
 
-FIGURE_SIZE_COMBINED = (14, 10)
 DPI = 300
 
 # ============================================================================
@@ -211,217 +210,209 @@ def process_data():
 
 
 # ============================================================================
+# PANEL TABLES
+# ============================================================================
+
+def build_panel_tables(dms, ptc_comparison, predictions_df):
+    """Per exon length, the DMS, TCGA and NMDetective-AI values in one long table.
+
+    This is the layout of the submitted Source Data (Fig3b.xlsx, one sheet per
+    exon length); the plot is drawn from these tables only.
+    """
+    tables = {}
+    for exon_len in SELECTED_EXON_LENGTHS:
+        exon_data = dms[dms['exon_length'] == exon_len]
+        dms_data = exon_data[['PTC_EJC_dist', 'NMDeff']].rename(columns={'NMDeff': 'value'})
+        dms_data['data_type'] = 'DMS'
+
+        min_len, max_len = SUBLIB_RANGES[exon_len]
+        ptc_sublib = ptc_comparison[
+            (ptc_comparison['PTC_CDS_exon_length'] >= min_len)
+            & (ptc_comparison['PTC_CDS_exon_length'] <= max_len)
+        ]
+        # PTC-EJC distances larger than the exon are inconsistent records
+        ptc_sublib = ptc_sublib[ptc_sublib['PTC_EJC_dist'] <= ptc_sublib['PTC_CDS_exon_length']]
+        tcga_data = ptc_sublib[['PTC_EJC_dist', 'NMDeff_Norm']].rename(columns={'NMDeff_Norm': 'value'})
+        tcga_data['data_type'] = 'TCGA'
+
+        pred_data = pd.DataFrame()
+        if predictions_df is not None:
+            pred_subset = predictions_df[predictions_df['exon_length'] == exon_len]
+            pred_data = pred_subset[['PTC_EJC_dist', 'NMDeff_Predicted']].rename(
+                columns={'NMDeff_Predicted': 'value'})
+            pred_data['data_type'] = 'AI_prediction'
+
+        tables[f'exon_{exon_len}'] = pd.concat([dms_data, tcga_data, pred_data], ignore_index=True)
+    return tables
+
+
+# ============================================================================
 # PLOTTING FUNCTIONS
 # ============================================================================
 
-def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff"):
-    """
-    Create figure with faceted scatter plots comparing DMS and TCGA data.
-    
-    Args:
-        dms: Processed DMS DataFrame
-        ptc_comparison: Processed PTC DataFrame
-        predictions_df: DataFrame with NMDetectiveAI predictions for all positions (optional)
-        col: Column name to use for TCGA data
-    
-    Returns:
-        matplotlib Figure object
-    """
-    logger.info("Creating figure with scatter plots...")
-    
-    # Create figure with gridspec for flexible layout
-    fig = plt.figure(figsize=(18, 6))
-    gs = fig.add_gridspec(1, 1)
-    
-    # -------------------------------------------------------------------------
-    # Faceted scatter plots (1 row, 3 columns for selected exon lengths)
-    # -------------------------------------------------------------------------
-    n_selected = len(SELECTED_EXON_LENGTHS)
-    gs_scatter = gs[0].subgridspec(1, n_selected, hspace=0.4, wspace=0.05)
-    
-    # First pass: collect all y values to determine common y-axis limits
-    all_y_values = []
-    for exon_len in SELECTED_EXON_LENGTHS:
-        # Handle merged category for 125-250bps
-        if exon_len == '125-250bps':
-            exon_data = dms[dms['exon_length'].isin(['125bps', '250bps'])]
-        else:
-            exon_data = dms[dms['exon_length'] == exon_len]
-        
-        if len(exon_data) > 0:
-            all_y_values.extend(exon_data['NMDeff'].values)
-        
-        # Add corresponding TCGA data if available
-        if exon_len in SUBLIB_RANGES:
-            min_len, max_len = SUBLIB_RANGES[exon_len]
-            ptc_sublib = ptc_comparison[(ptc_comparison['PTC_CDS_exon_length'] >= min_len) & 
-                                        (ptc_comparison['PTC_CDS_exon_length'] <= max_len)]
-            ptc_sublib = ptc_sublib[ptc_sublib['PTC_EJC_dist'] <= ptc_sublib['PTC_CDS_exon_length']]
-            
-            if len(ptc_sublib) > 0:
-                all_y_values.extend(ptc_sublib[col].values)
-        
-        # Add predictions if available
-        if predictions_df is not None:
-            if exon_len == '125-250bps':
-                pred_data = predictions_df[predictions_df['exon_length'].isin(['125bps', '250bps'])]
-            else:
-                pred_data = predictions_df[predictions_df['exon_length'] == exon_len]
-            
-            if len(pred_data) > 0:
-                all_y_values.extend(pred_data['NMDeff_Predicted'].values)
-    
-    # Calculate common y-axis limits with some padding
-    y_min = np.min(all_y_values)
-    y_max = np.max(all_y_values)
-    y_padding = (y_max - y_min) * 0.05
-    common_ylim = (y_min - y_padding, y_max + y_padding)
-    
-    for i, exon_len in enumerate(SELECTED_EXON_LENGTHS):
-        ax = fig.add_subplot(gs_scatter[0, i])
-        dms_pearson_r = np.nan
-        tcga_pearson_r = np.nan
-        ai_spearman_rho = np.nan
-        ai_shape_r2 = np.nan
-        
-        # Handle merged category for 125-250bps
-        if exon_len == '125-250bps':
-            exon_data = dms[dms['exon_length'].isin(['125bps', '250bps'])]
-        else:
-            exon_data = dms[dms['exon_length'] == exon_len]
-        
-        # Plot all DMS points in yellow
-        if len(exon_data) > 0:
-            ax.scatter(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'], 
-                      alpha=0.6, s=30, color=DMS_COLOR, 
-                      label=f'DMS (n={len(exon_data)})', zorder=3)
-        
-        # Add AI predictions if available
-        if predictions_df is not None:
-            if exon_len == '125-250bps':
-                pred_data = predictions_df[predictions_df['exon_length'].isin(['125bps', '250bps'])]
-            else:
-                pred_data = predictions_df[predictions_df['exon_length'] == exon_len]
-            
-            if len(pred_data) > 0:
-                # Invert x-axis for predictions to match DMS/TCGA orientation
-                pred_plot_positions = pred_data['PTC_EJC_dist'] - (pred_data['PTC_EJC_dist'].max() + 1)
-                ax.scatter(pred_plot_positions, pred_data['NMDeff_Predicted'],
-                          alpha=0.4, s=15, color=PREDICTION_COLOR,
-                          label=f'AI predictions (n={len(pred_data)})', zorder=2)
+def _linear_fit(x, y, x_range, with_ci=False):
+    """Least-squares line (as np.polyfit) and, optionally, its 95% confidence band."""
+    slope, intercept = np.polyfit(x, y, 1)
+    fit = slope * x_range + intercept
+    if not with_ci:
+        return slope, intercept, fit, None
+    n = len(x)
+    mse = np.sum((y - (slope * x + intercept)) ** 2) / (n - 2)
+    sxx = np.sum((x - x.mean()) ** 2)
+    ci = stats.t.ppf(0.975, n - 2) * np.sqrt(mse * (1 / n + (x_range - x.mean()) ** 2 / sxx))
+    return slope, intercept, fit, ci
 
-                dms_at_position = (
-                    exon_data.assign(plot_position=-exon_data['PTC_EJC_dist'])
-                    .groupby('plot_position', as_index=False)['NMDeff']
-                    .median()
-                    .sort_values('plot_position')
-                )
-                prediction_curve = pd.DataFrame({
-                    'plot_position': pred_plot_positions,
-                    'prediction': pred_data['NMDeff_Predicted'],
-                }).sort_values('plot_position')
-                dms_positions = dms_at_position['plot_position'].to_numpy()
-                dms_values = dms_at_position['NMDeff'].to_numpy()
-                ai_at_dms_positions = np.interp(
-                    dms_positions,
-                    prediction_curve['plot_position'].to_numpy(),
-                    prediction_curve['prediction'].to_numpy(),
-                )
-                dms_loess = lowess(dms_values, dms_positions, frac=0.3, return_sorted=True)
-                dms_loess_at_positions = np.interp(
-                    dms_positions, dms_loess[:, 0], dms_loess[:, 1],
-                )
-                ai_spearman_rho = stats.spearmanr(ai_at_dms_positions, dms_values).statistic
-                ai_shape_r2 = stats.pearsonr(ai_at_dms_positions, dms_loess_at_positions).statistic ** 2
-        
-        # Add corresponding TCGA data if available
-        if exon_len in SUBLIB_RANGES:
-            min_len, max_len = SUBLIB_RANGES[exon_len]
-            ptc_sublib = ptc_comparison[(ptc_comparison['PTC_CDS_exon_length'] >= min_len) & 
-                                        (ptc_comparison['PTC_CDS_exon_length'] <= max_len)]
-            
-            # Filter out PTC data points where PTC-EJC distance is larger than the exon length
-            # (these are impossible and indicate data inconsistencies)
-            ptc_sublib = ptc_sublib[ptc_sublib['PTC_EJC_dist'] <= ptc_sublib['PTC_CDS_exon_length']]
-            
-            #if len(ptc_sublib) > 0:
-            #    ax.scatter(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col], 
-            #              alpha=0.5, s=20, color=TCGA_COLOR, marker='s', 
-            #              label=f'TCGA (n={len(ptc_sublib)})')
-        
-        # Fit and plot linear regression for DMS data
-        if len(exon_data) > 1:
-            z = np.polyfit(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'], 1)
-            p = np.poly1d(z)
-            x_range = np.linspace(-exon_data['PTC_EJC_dist'].max(), 
-                                 -exon_data['PTC_EJC_dist'].min(), 100)
-            # Show slope per 100nt for better readability
-            slope_per_100nt = z[0] * 100
-            intercept = z[1]
-            ax.plot(x_range, p(x_range), color='darkgoldenrod', alpha=0.8, linewidth=2, 
-                    label=f'DMS fit: {slope_per_100nt:.3f} per 100nt + {intercept:.3f}')
-            
-            dms_pearson_r = np.corrcoef(-exon_data['PTC_EJC_dist'], exon_data['NMDeff'])[0, 1]
-        
-        # Add linear fit for TCGA data if available
-        if exon_len in SUBLIB_RANGES and len(ptc_sublib) > 1:
-            z_ptc = np.polyfit(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col], 1)
-            p_ptc = np.poly1d(z_ptc)
-            x_range_ptc = np.linspace(-ptc_sublib['PTC_EJC_dist'].max(), 
-                                     -ptc_sublib['PTC_EJC_dist'].min(), 100)
-            # Show slope per 100nt for better readability
-            slope_per_100nt_tcga = z_ptc[0] * 100
-            intercept_tcga = z_ptc[1]
-            ax.plot(x_range_ptc, p_ptc(x_range_ptc), color='darkgray', alpha=0.8, linewidth=2, 
-                    linestyle='--', label=f'TCGA fit: {slope_per_100nt_tcga:.3f} per 100nt + {intercept_tcga:.3f}')
-            
-            # Calculate and plot CI for PTC fit
-            slope_ptc, intercept_ptc, r_value_ptc, p_value, std_err = stats.linregress(
-                -ptc_sublib['PTC_EJC_dist'], ptc_sublib[col])
-            y_pred_ptc = slope_ptc * x_range_ptc + intercept_ptc
-            
-            # Calculate confidence interval
-            n = len(ptc_sublib)
-            mse_ptc = np.sum((ptc_sublib[col] - (slope_ptc * -ptc_sublib['PTC_EJC_dist'] + intercept_ptc))**2) / (n - 2)
-            x_mean_ptc = -ptc_sublib['PTC_EJC_dist'].mean()
-            sxx_ptc = np.sum((-ptc_sublib['PTC_EJC_dist'] - x_mean_ptc)**2)
-            
-            t_val = stats.t.ppf(0.975, n-2)  # 95% CI
-            ci_ptc = t_val * np.sqrt(mse_ptc * (1/n + (x_range_ptc - x_mean_ptc)**2 / sxx_ptc))
-            
-            ax.fill_between(x_range_ptc, y_pred_ptc - ci_ptc, y_pred_ptc + ci_ptc, 
-                           color='darkgray', alpha=0.2, label='TCGA 95% CI')
-            
-            tcga_pearson_r = np.corrcoef(-ptc_sublib['PTC_EJC_dist'], ptc_sublib[col])[0, 1]
 
-        metrics_text = (
-            f'DMS Pearson r = {dms_pearson_r:.3f}\n'
-            f'TCGA Pearson r = {tcga_pearson_r:.3f}\n'
-            f'AI raw-DMS ρ = {ai_spearman_rho:.3f}\n'
-            f'AI LOESS shape r² = {ai_shape_r2:.3f}'
-        )
-        ax.text(
-            0.05,
-            0.95,
-            metrics_text,
-            transform=ax.transAxes,
-            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8),
-            verticalalignment='top',
-            fontsize=12,
-        )
-        
-        ax.set_xlabel('PTC-EJC distance (nt)', fontsize=16, fontweight='bold')
-        if i == 0:  # Only add ylabel to the first plot
-            ax.set_ylabel('NMD efficiency', fontsize=16, fontweight='bold')
-        ax.set_ylim(common_ylim)  # Set common y-axis limits
-        ax.set_title(f'Exon length: {exon_len.replace("bps", "nt")}', fontsize=18)
-        ax.legend(loc='lower right', fontsize=14)
+def _ai_vs_dms(x_dms, y_dms, x_pred, y_pred):
+    """NMDetective-AI agreement with DMS: Spearman rho with the per-position DMS
+    medians and squared Pearson r with a LOESS fit (frac 0.3) of those medians."""
+    dms_at_position = (
+        pd.DataFrame({'pos': x_dms, 'v': y_dms}).groupby('pos', as_index=False)['v'].median()
+        .sort_values('pos')
+    )
+    curve = pd.DataFrame({'pos': x_pred, 'v': y_pred}).sort_values('pos')
+    pos = dms_at_position['pos'].to_numpy()
+    values = dms_at_position['v'].to_numpy()
+    ai_at_dms = np.interp(pos, curve['pos'].to_numpy(), curve['v'].to_numpy())
+    loess = lowess(values, pos, frac=0.3, return_sorted=True)
+    loess_at_dms = np.interp(pos, loess[:, 0], loess[:, 1])
+    rho = stats.spearmanr(ai_at_dms, values).statistic
+    shape_r2 = stats.pearsonr(ai_at_dms, loess_at_dms).statistic ** 2
+    return rho, shape_r2
+
+
+def _fit_text(slope_per_100, intercept):
+    sign = '+' if intercept >= 0 else '\u2212'
+    return f'{slope_per_100:.3f} per 100 nt {sign} {abs(intercept):.3f}'
+
+
+def plot_combined_figure(tables):
+    """Fig. 3b: DMS and NMDetective-AI construct scans with DMS and TCGA linear fits.
+
+    `tables` maps 'exon_<length>' to the long table of build_panel_tables. TCGA PTCs
+    are not drawn; their linear fit and its 95% confidence band are.
+    """
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    fig, axes = figstyle.figure("Fig3", "b", nrows=1, ncols=3, sharey=True)
+
+    # Common y-axis limits over every value in the tables (as submitted)
+    all_values = np.concatenate([t['value'].to_numpy() for t in tables.values()])
+    pad = (all_values.max() - all_values.min()) * 0.05
+    ylim = (all_values.min() - pad, all_values.max() + pad)
+
+    point_rows, line_rows, stat_rows = [], [], []
+    for i, (ax, exon_len) in enumerate(zip(axes, SELECTED_EXON_LENGTHS)):
+        table = tables[f'exon_{exon_len}']
+        length_nt = int(exon_len.replace('bps', ''))
+        dms = table[table['data_type'] == 'DMS']
+        tcga = table[table['data_type'] == 'TCGA']
+        pred = table[table['data_type'] == 'AI_prediction']
+
+        x_dms = -dms['PTC_EJC_dist'].to_numpy(dtype=float)
+        y_dms = dms['value'].to_numpy()
+        x_pred = (pred['PTC_EJC_dist'] - (pred['PTC_EJC_dist'].max() + 1)).to_numpy(dtype=float)
+        y_pred = pred['value'].to_numpy()
+        x_tcga = -tcga['PTC_EJC_dist'].to_numpy(dtype=float)
+        y_tcga = tcga['value'].to_numpy()
+
+        ax.scatter(x_pred, y_pred, s=1.2, color=figstyle.AI_COLOR, alpha=0.5,
+                   linewidths=0, zorder=2, rasterized=False)
+        ax.scatter(x_dms, y_dms, s=4, color=figstyle.DMS_COLOR, alpha=0.75,
+                   linewidths=0, zorder=3)
+
+        x_range = np.linspace(x_dms.min(), x_dms.max(), 100)
+        dms_slope, dms_intercept, dms_fit, _ = _linear_fit(x_dms, y_dms, x_range)
+        ax.plot(x_range, dms_fit, color='darkgoldenrod', linewidth=0.9, zorder=4)
+
+        x_range_tcga = np.linspace(x_tcga.min(), x_tcga.max(), 100)
+        tcga_slope, tcga_intercept, tcga_fit, tcga_ci = _linear_fit(
+            x_tcga, y_tcga, x_range_tcga, with_ci=True)
+        ax.fill_between(x_range_tcga, tcga_fit - tcga_ci, tcga_fit + tcga_ci,
+                        color='darkgray', alpha=0.25, linewidth=0, zorder=1)
+        ax.plot(x_range_tcga, tcga_fit, color='dimgray', linewidth=0.9,
+                linestyle='--', zorder=4)
+
+        dms_r = np.corrcoef(x_dms, y_dms)[0, 1]
+        tcga_r = np.corrcoef(x_tcga, y_tcga)[0, 1]
+        ai_rho, ai_shape_r2 = _ai_vs_dms(x_dms, y_dms, x_pred, y_pred)
+
+        box = dict(boxstyle='round,pad=0.25', facecolor='white', edgecolor='none', alpha=0.8)
+        ax.text(0.03, 0.97,
+                f'DMS (n = {len(dms)}): r = {dms_r:.3f}\n'
+                f'   fit {_fit_text(dms_slope * 100, dms_intercept)}\n'
+                f'TCGA (n = {len(tcga)}): r = {tcga_r:.3f}\n'
+                f'   fit {_fit_text(tcga_slope * 100, tcga_intercept)}',
+                transform=ax.transAxes, ha='left', va='top', fontsize=figstyle.SMALL_PT,
+                linespacing=1.15, zorder=5, bbox=box)
+        ax.text(0.03, 0.03,
+                f'NMDetective-AI (n = {len(pred)}) vs DMS:\n'
+                f'   \u03c1 = {ai_rho:.3f}, shape r\u00b2 = {ai_shape_r2:.3f}',
+                transform=ax.transAxes, ha='left', va='bottom', fontsize=figstyle.SMALL_PT,
+                linespacing=1.15, zorder=5, bbox=box)
+
+        ax.set_title(f'Exon length: {length_nt} nt', fontsize=figstyle.BASE_PT)
+        ax.set_xlabel('PTC\u2013EJC distance (nt)')
+        if i == 0:
+            ax.set_ylabel('NMD efficiency')
+        ax.set_ylim(ylim)
         ax.grid(True, alpha=0.3)
-        ax.tick_params(axis='both', labelsize=14)
-        if i > 0:  # Hide y-axis ticks for non-leftmost plots
+        if i > 0:
             ax.tick_params(axis='y', left=False, labelleft=False)
-    
-    fig.suptitle(PLOT_TITLE, fontsize=20, fontweight='bold')
+
+        label = f'{length_nt} nt'
+        point_rows += [
+            pd.DataFrame({'exon_length': label, 'series': 'DMS',
+                          'PTC_EJC_dist (nt)': dms['PTC_EJC_dist'].to_numpy(),
+                          'x plotted (nt)': x_dms, 'NMD efficiency': y_dms,
+                          'drawn': 'point'}),
+            pd.DataFrame({'exon_length': label, 'series': 'NMDetective-AI construct scan',
+                          'PTC_EJC_dist (nt)': pred['PTC_EJC_dist'].to_numpy(),
+                          'x plotted (nt)': x_pred, 'NMD efficiency': y_pred,
+                          'drawn': 'point'}),
+            pd.DataFrame({'exon_length': label, 'series': 'TCGA',
+                          'PTC_EJC_dist (nt)': tcga['PTC_EJC_dist'].to_numpy(),
+                          'x plotted (nt)': x_tcga, 'NMD efficiency': y_tcga,
+                          'drawn': 'not drawn; input of the TCGA fit'}),
+        ]
+        line_rows += [
+            pd.DataFrame({'exon_length': label, 'line': 'DMS linear fit', 'x (nt)': x_range,
+                          'fit': dms_fit, '95% CI low': np.nan, '95% CI high': np.nan}),
+            pd.DataFrame({'exon_length': label, 'line': 'TCGA linear fit', 'x (nt)': x_range_tcga,
+                          'fit': tcga_fit, '95% CI low': tcga_fit - tcga_ci,
+                          '95% CI high': tcga_fit + tcga_ci}),
+        ]
+        stat_rows.append({
+            'exon_length': label,
+            'TCGA exon length bin (nt)': f'{SUBLIB_RANGES[exon_len][0]}-{SUBLIB_RANGES[exon_len][1]}',
+            'DMS n': len(dms), 'TCGA n': len(tcga), 'NMDetective-AI n': len(pred),
+            'DMS slope per 100 nt': dms_slope * 100, 'DMS intercept': dms_intercept,
+            'DMS Pearson r': dms_r,
+            'TCGA slope per 100 nt': tcga_slope * 100, 'TCGA intercept': tcga_intercept,
+            'TCGA Pearson r': tcga_r,
+            'NMDetective-AI vs DMS Spearman rho': ai_rho,
+            'NMDetective-AI vs DMS LOESS shape r2': ai_shape_r2,
+        })
+
+    handles = [
+        Line2D([], [], marker='o', linestyle='none', markersize=2.5,
+               markerfacecolor=figstyle.DMS_COLOR, markeredgewidth=0, label='DMS'),
+        Line2D([], [], marker='o', linestyle='none', markersize=2,
+               markerfacecolor=figstyle.AI_COLOR, markeredgewidth=0,
+               label='NMDetective-AI (all PTC positions)'),
+        Line2D([], [], color='darkgoldenrod', linewidth=0.9, label='DMS linear fit'),
+        (Patch(facecolor='darkgray', alpha=0.25, linewidth=0),
+         Line2D([], [], color='dimgray', linewidth=0.9, linestyle='--')),
+    ]
+    labels = [h.get_label() for h in handles[:3]] + ['TCGA linear fit \u00b1 95% CI']
+    fig.legend(handles, labels, loc='outside upper center', ncol=4, columnspacing=1.2)
+
+    figstyle.attach_data(fig, {
+        '3b points': pd.concat(point_rows, ignore_index=True),
+        '3b fits': pd.concat(line_rows, ignore_index=True),
+        '3b statistics': pd.DataFrame(stat_rows),
+    })
     return fig
 
 # ============================================================================
@@ -431,14 +422,15 @@ def plot_combined_figure(dms, ptc_comparison, predictions_df=None, col="NMDeff")
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate long exon DMS vs PTC overview figure.
+    """Generate Fig. 3b.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+        regenerate: If False and source data exists, draw from it (no recomputation,
+            the source data file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
@@ -446,112 +438,25 @@ def main(
         figure_number=figure_number,
         source_data_ext=".xlsx",
     )
-    
-    # Check if we can skip processing and load from existing source data
+
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
-        
-        # Load data from Excel sheets
-        excel_data = pd.read_excel(paths.source_data, sheet_name=None)
-        
-        # Reconstruct DMS data by combining all exon length sheets
-        dms_data_list = []
-        ptc_data_list = []
-        pred_data_list = []
-        
-        for sheet_name, sheet_data in excel_data.items():
-            if sheet_name.startswith('exon_'):
-                exon_len = sheet_name.replace('exon_', '').replace('_', '-')
-                if exon_len == '125-250bps':
-                    exon_len = '125bps'  # Use one of the merged categories
-                
-                # Split by data type
-                dms_subset = sheet_data[sheet_data['data_type'] == 'DMS'].copy()
-                if len(dms_subset) > 0:
-                    dms_subset['exon_length'] = exon_len
-                    dms_subset.rename(columns={'value': 'NMDeff'}, inplace=True)
-                    dms_data_list.append(dms_subset[['PTC_EJC_dist', 'NMDeff', 'exon_length']])
-                
-                tcga_subset = sheet_data[sheet_data['data_type'] == 'TCGA'].copy()
-                if len(tcga_subset) > 0:
-                    tcga_subset['PTC_CDS_exon_length'] = int(exon_len.replace('bps', ''))
-                    tcga_subset.rename(columns={'value': 'NMDeff_Norm'}, inplace=True)
-                    ptc_data_list.append(tcga_subset[['PTC_EJC_dist', 'NMDeff_Norm', 'PTC_CDS_exon_length']])
-                
-                pred_subset = sheet_data[sheet_data['data_type'] == 'AI_prediction'].copy()
-                if len(pred_subset) > 0:
-                    pred_subset['exon_length'] = exon_len
-                    pred_subset.rename(columns={'value': 'NMDeff_Predicted'}, inplace=True)
-                    pred_data_list.append(pred_subset[['PTC_EJC_dist', 'NMDeff_Predicted', 'exon_length']])
-        
-        # Combine all data
-        dms = pd.concat(dms_data_list, ignore_index=True) if dms_data_list else pd.DataFrame()
-        ptc_comparison = pd.concat(ptc_data_list, ignore_index=True) if ptc_data_list else pd.DataFrame()
-        predictions_df = pd.concat(pred_data_list, ignore_index=True) if pred_data_list else None
-        
-        logger.info("Loaded source data successfully")
+        tables = pd.read_excel(paths.source_data, sheet_name=None)
     else:
         dms, ptc_comparison = process_data()
-        
-        # Load and run predictions on all positions
         predictions_df = load_and_predict_all_positions()
-        if predictions_df is not None:
-            logger.info(f"Loaded {len(predictions_df)} predictions for all positions")
-        else:
-            logger.warning("No predictions loaded - plotting only observed data")
-        
-        # Save source data for each exon length panel
-        logger.info("Saving source data...")
+        if predictions_df is None:
+            raise RuntimeError("NMDetective-AI predictions for all positions are required")
+        tables = build_panel_tables(dms, ptc_comparison, predictions_df)
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         with pd.ExcelWriter(paths.source_data, engine='openpyxl') as writer:
-            for i, exon_len in enumerate(SELECTED_EXON_LENGTHS):
-                if exon_len == '125-250bps':
-                    exon_data = dms[dms['exon_length'].isin(['125bps', '250bps'])].copy()
-                else:
-                    exon_data = dms[dms['exon_length'] == exon_len].copy()
-                
-                dms_data = exon_data[['PTC_EJC_dist', 'NMDeff']].copy()
-                dms_data['data_type'] = 'DMS'
-                dms_data.rename(columns={'NMDeff': 'value'}, inplace=True)
-                
-                tcga_data = pd.DataFrame()
-                if exon_len in SUBLIB_RANGES:
-                    min_len, max_len = SUBLIB_RANGES[exon_len]
-                    ptc_sublib = ptc_comparison[
-                        (ptc_comparison['PTC_CDS_exon_length'] >= min_len) & 
-                        (ptc_comparison['PTC_CDS_exon_length'] <= max_len)
-                    ].copy()
-                    ptc_sublib = ptc_sublib[ptc_sublib['PTC_EJC_dist'] <= ptc_sublib['PTC_CDS_exon_length']]
-                    if len(ptc_sublib) > 0:
-                        tcga_data = ptc_sublib[['PTC_EJC_dist', 'NMDeff_Norm']].copy()
-                        tcga_data['data_type'] = 'TCGA'
-                        tcga_data.rename(columns={'NMDeff_Norm': 'value'}, inplace=True)
-                
-                pred_data = pd.DataFrame()
-                if predictions_df is not None:
-                    if exon_len == '125-250bps':
-                        pred_subset = predictions_df[predictions_df['exon_length'].isin(['125bps', '250bps'])].copy()
-                    else:
-                        pred_subset = predictions_df[predictions_df['exon_length'] == exon_len].copy()
-                    if len(pred_subset) > 0:
-                        pred_data = pred_subset[['PTC_EJC_dist', 'NMDeff_Predicted']].copy()
-                        pred_data['data_type'] = 'AI_prediction'
-                        pred_data.rename(columns={'NMDeff_Predicted': 'value'}, inplace=True)
-                
-                panel_data = pd.concat([dms_data, tcga_data, pred_data], ignore_index=True)
-                sheet_name = f'exon_{exon_len}'.replace('-', '_')
-                panel_data.to_excel(writer, sheet_name=sheet_name, index=False)
-        
+            for sheet_name, table in tables.items():
+                table.to_excel(writer, sheet_name=sheet_name, index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
-    fig = plot_combined_figure(dms, ptc_comparison, predictions_df, col="NMDeff_Norm")
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-    
-    logger.success("Long exon overview complete!")
+
+    fig = plot_combined_figure(tables)
+    pdf = figstyle.save(fig, "Fig3", "b")
+    logger.success(f"Fig. 3b saved: {pdf}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,49 @@
+# Fig. 3 layout (mm, top-left origin). Legend target < 300 words -> max height 185 mm.
+figure: Fig3
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: a         # draw.io: manuscript/figures/drawio/LE.drawio, exported at 176 mm
+    x: 4
+    y: 0
+    w: 176
+    h: 31.7
+    letters: [[a, -4, 0]]
+  - name: b         # NMD/manuscript/LE/long_exon_overview.py
+    x: 0
+    y: 34
+    w: 124
+    h: 55
+    letters: [[b, 0, 0]]
+  - name: c         # long_exon_regression.py
+    x: 126
+    y: 34
+    w: 54
+    h: 55
+    letters: [[c, 0, 0]]
+  - name: d         # long_exon_pca_scatter.py
+    x: 0
+    y: 91
+    w: 68
+    h: 50
+    letters: [[d, 0, 0]]
+  - name: e         # long_exon_pca_curves.py
+    x: 70
+    y: 91
+    w: 44
+    h: 50
+    letters: [[e, 0, 0]]
+  - name: f         # long_exon_pca_correlations.py
+    x: 116
+    y: 91
+    w: 64
+    h: 50
+    letters: [[f, 0, 0]]
+  - name: g         # long_exon_pca_examples.py
+    x: 0
+    y: 143
+    w: 180
+    h: 42
+    letters: [[g, 0, 0]]

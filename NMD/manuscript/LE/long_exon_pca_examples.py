@@ -16,6 +16,7 @@ import warnings
 warnings.filterwarnings('ignore')
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -126,76 +127,51 @@ def process_data():
 # ============================================================================
 
 def plot_extreme_examples(extreme_data):
-    """Create 1x2 grid showing 3 min and 3 max examples for PC1 and PC2."""
-    logger.info("Creating extreme examples plot...")
-    
-    fig, axes = plt.subplots(1, 2, figsize=FIGURE_SIZE)
-    
-    pcs = ['PC1', 'PC2']
-    
-    # First pass: plot data and collect global y-limits
-    global_ymin = np.inf
-    global_ymax = -np.inf
-    
-    for col, pc in enumerate(pcs):
-        ax = axes[col]
-        
-        # Collect all data for this PC
-        all_data = []
-        for i in range(1, N_EXTREMES + 1):
-            min_type = f'{pc} min'
-            max_type = f'{pc} max'
-            
-            if min_type in extreme_data:
-                df_min = extreme_data[min_type]
-                if len(df_min) >= i:
-                    all_data.append((df_min.iloc[i-1], 'min', i))
-            
-            if max_type in extreme_data:
-                df_max = extreme_data[max_type]
-                if len(df_max) >= i:
-                    all_data.append((df_max.iloc[i-1], 'max', i))
-        
-        # Plot each example with distinct colors per rank
-        for row_data, direction, rank in all_data:
-            x = row_data['ptc_position_normalized']
-            y = row_data['NMD_efficiency']
-            gene = row_data['gene_name']
-            exon = row_data['exon_idx']
-            length = row_data['exon_length']
-            
-            # Select color based on direction and rank (1-indexed)
-            if direction == 'min':
-                color = MIN_COLORS[rank - 1]
-            else:
-                color = MAX_COLORS[rank - 1]
-            
-            ax.scatter(x, y, color=color, s=15, alpha=0.6, zorder=2)
-            ax.plot(x, y, color=color, linewidth=2, alpha=0.9, zorder=3,
-                    label=f'{gene} CDS ex{exon} ({int(length)} nt)')
-            
-            global_ymin = min(global_ymin, y.min())
-            global_ymax = max(global_ymax, y.max())
-        
-        ax.set_xlabel('Normalized PTC position', fontsize=14, fontweight='bold')
-        if col == 0:
-            ax.set_ylabel('NMD efficiency', fontsize=14, fontweight='bold')
-        ax.set_title(pc, fontsize=16, fontweight='bold')
-        ax.legend(loc='best', fontsize=9, framealpha=0.9)
+    """Fig. 3g: NMDetective-AI curves (Gaussian-smoothed, sigma = 1 position) of the
+    three exons with the lowest and the three with the highest PC1 and PC2 scores."""
+    fig, axes = figstyle.figure("Fig3", "g", nrows=1, ncols=2, sharey=True)
+
+    rows = []
+    global_ymin, global_ymax = np.inf, -np.inf
+    for ax, pc in zip(axes, ['PC1', 'PC2']):
+        examples = []
+        for rank in range(1, N_EXTREMES + 1):
+            for direction, colors in (('min', MIN_COLORS), ('max', MAX_COLORS)):
+                df = extreme_data.get(f'{pc} {direction}')
+                if df is not None and len(df) >= rank:
+                    examples.append((df.iloc[rank - 1], direction, rank, colors[rank - 1]))
+
+        for row, direction, rank, color in examples:
+            x = np.asarray(row['ptc_position_normalized'], dtype=float)
+            y = np.asarray(row['NMD_efficiency'], dtype=float)
+            label = f"{row['gene_name']} CDS ex{row['exon_idx']} ({int(row['exon_length'])} nt)"
+            ax.scatter(x, y, color=color, s=0.6, alpha=0.6, linewidths=0, zorder=2)
+            ax.plot(x, y, color=color, linewidth=0.8, alpha=0.9, zorder=3, label=label)
+            global_ymin, global_ymax = min(global_ymin, y.min()), max(global_ymax, y.max())
+            rows.append(pd.DataFrame({
+                'PC': pc, 'extreme': f'{direction} (rank {rank})',
+                'gene_name': row['gene_name'], 'transcript_id': row['transcript_id'],
+                'cds_exon_number': row['exon_idx'], 'exon_length (nt)': int(row['exon_length']),
+                'normalized PTC position': x, 'NMD efficiency (smoothed prediction)': y,
+            }))
+
+        ax.set_title(pc, fontsize=figstyle.BASE_PT)
+        ax.set_xlabel('Normalized PTC position')
+        # Inside the empty band of each facet: between the two groups (PC1), top left (PC2)
+        anchor = (0, 0.45) if pc == 'PC1' else (0, 1)
+        ax.legend(loc='center left' if pc == 'PC1' else 'upper left', bbox_to_anchor=anchor,
+                  handlelength=1.2, frameon=True, facecolor='white',
+                  edgecolor='none', framealpha=0.85, borderpad=0.3)
         ax.grid(True, alpha=0.2)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.tick_params(labelsize=12)
         ax.set_xlim(0, 1)
-    
-    fig.suptitle('Examples of extreme curve types captured by PCs', fontsize=18, fontweight='bold')
-    
-    # Second pass: apply consistent y-limits to all plots
+    axes[0].set_ylabel('Predicted NMD efficiency')
     for ax in axes:
         ax.set_ylim(global_ymin, global_ymax)
         ax.yaxis.set_major_locator(plt.MaxNLocator(5))
-    
-    plt.tight_layout()
+    axes[1].tick_params(axis='y', left=False, labelleft=False)
+    fig.get_layout_engine().set(wspace=0.04)
+
+    figstyle.attach_data(fig, {'3g': pd.concat(rows, ignore_index=True)})
     return fig
 
 
@@ -206,14 +182,15 @@ def plot_extreme_examples(extreme_data):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate extreme examples figure.
+    """Generate Fig. 3g.
 
-    Args:
-        figure_label: Panel label when called from the manuscript app.
-        figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+    The curves are always rebuilt from the per-exon NMDetective-AI tables
+    (reports/tables/LE): the submitted Fig3g.xlsx stores each curve as printed numpy
+    text and the 1,449-position IGSF10 curve is truncated there. Rebuilt curves equal
+    the other 11 stored curves exactly. The source data file is only written when
+    regenerate is True.
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
@@ -221,33 +198,19 @@ def main(
         figure_number=figure_number,
         source_data_ext=".xlsx",
     )
-    
-    if not regenerate and paths.source_data.exists():
-        logger.info(f"Loading existing source data from {paths.source_data}")
-        extreme_data = {}
-        with pd.ExcelFile(paths.source_data) as xls:
-            for sheet_name in xls.sheet_names:
-                extreme_data[sheet_name] = pd.read_excel(xls, sheet_name=sheet_name)
-    else:
-        logger.info("Loading PCA results and finding extreme examples...")
-        extreme_data = process_data()
-        
-        # Save source data as xlsx with one sheet per extreme
+
+    logger.info("Loading PCA results and extreme examples...")
+    extreme_data = process_data()
+    if regenerate:
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         with pd.ExcelWriter(paths.source_data, engine='openpyxl') as writer:
             for extreme_type, df in extreme_data.items():
-                sheet_name = extreme_type.replace(' ', '_')
-                df.to_excel(writer, sheet_name=sheet_name, index=False)
+                df.to_excel(writer, sheet_name=extreme_type.replace(' ', '_'), index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
+
     fig = plot_extreme_examples(extreme_data)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-    
-    logger.success("Extreme examples plot complete!")
+    pdf = figstyle.save(fig, "Fig3", "g")
+    logger.success(f"Fig. 3g saved: {pdf}")
 
 
 if __name__ == "__main__":

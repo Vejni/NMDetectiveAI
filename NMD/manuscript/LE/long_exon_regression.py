@@ -27,6 +27,7 @@ from NMD.config import (
     INTERIM_DATA_DIR,
     MODELS_DIR
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -284,99 +285,53 @@ def process_data():
 # ============================================================================
 
 def plot_scatter_comparison(results_df):
-    """Create line plot with exon length on y-axis and dual x-axes for intercept and slope."""
-    logger.info("Creating line plot...")
-    
-    # Filter out rows with NaN values in DMS data
-    valid_rows = results_df[results_df['dms_n'] > 0].dropna(subset=['dms_slope', 'dms_intercept'])
-    
-    if len(valid_rows) == 0:
-        logger.error("No valid DMS data to plot")
-        return None
-    
-    # Convert exon lengths to integers
-    exon_lengths_int = []
-    for exon_len in valid_rows['exon_length']:
-        if '-' in exon_len:
-            # For merged category, take the average
-            parts = exon_len.replace('bps', '').split('-')
-            exon_lengths_int.append((int(parts[0]) + int(parts[1])) / 2)
-        else:
-            exon_lengths_int.append(int(exon_len.replace('bps', '')))
-    
-    intercepts = valid_rows['dms_intercept'].tolist()
-    slopes = valid_rows['dms_slope'].tolist()
-    # standard errors for error bars (may contain NaN)
-    intercepts_se = valid_rows.get('dms_intercept_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    slopes_se = valid_rows.get('dms_slope_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    
-    # Faceted side-by-side plots (intercept | slope) sharing y-axis
-    plot_color = '#FFB300'  # consistent yellow for both panels
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=FIGURE_SIZE, sharex=True)
-    fig.suptitle(PLOT_TITLE, fontsize=TITLE_FONTSIZE, fontweight='bold')
+    """Fig. 3c: intercept and slope (per 100 nt) of linear fits of NMD efficiency on
+    PTC-EJC distance, by exon length, for DMS, TCGA and NMDetective-AI predictions on
+    the same TCGA PTCs. Error bars: standard errors of the least-squares estimates."""
+    rows = results_df[results_df['dms_n'] > 0].dropna(subset=['dms_slope', 'dms_intercept'])
+    lengths = rows['exon_length'].str.replace('bps', '').astype(int).to_numpy()
 
-    # Top: Intercept with error bars
-    ax1.errorbar(exon_lengths_int, intercepts, yerr=intercepts_se, fmt='o-', linewidth=2.5,
-                 color=plot_color, markersize=8, capsize=4, label='DMS')
-    ax1.set_ylabel('Intercept', fontsize=BASE_FONTSIZE, fontweight='bold')
-    ax1.tick_params(axis='x', labelsize=BASE_FONTSIZE, width=TICK_WIDTH)
-    ax1.tick_params(axis='y', labelsize=BASE_FONTSIZE, width=TICK_WIDTH)
-    for spine in ax1.spines.values():
-        spine.set_linewidth(AXIS_LINEWIDTH)
-    ax1.grid(True, alpha=0.25)
-    ax1.yaxis.set_major_locator(plt.MaxNLocator(4))
+    fig, (ax1, ax2) = figstyle.figure("Fig3", "c", nrows=2, ncols=1, sharex=True)
+    series = [
+        # (label, column prefix, colour, marker, linestyle)
+        ('DMS', 'dms', figstyle.DMS_COLOR, 'o', '-'),
+        ('NMDetective-AI', 'pred', figstyle.AI_COLOR, '^', '--'),
+        ('TCGA', 'tcga', figstyle.TCGA_COLOR, 's', ':'),
+    ]
+    data_rows = []
+    for label, prefix, color, marker, linestyle in series:
+        for ax, quantity in ((ax1, 'intercept'), (ax2, 'slope')):
+            ax.errorbar(lengths, rows[f'{prefix}_{quantity}'], yerr=rows[f'{prefix}_{quantity}_se'],
+                        fmt=marker, linestyle=linestyle, color=color, markersize=2.8,
+                        linewidth=0.9 if prefix == 'dms' else 0.7, elinewidth=0.6,
+                        capsize=1.5, capthick=0.6, label=label)
+        n = rows['dms_n'] if prefix == 'dms' else rows['tcga_n']  # predictions: the TCGA PTCs
+        data_rows.append(pd.DataFrame({
+            'exon length (nt)': lengths,
+            'series': label,
+            'n PTCs': n.to_numpy(),
+            'intercept': rows[f'{prefix}_intercept'].to_numpy(),
+            'intercept s.e.': rows[f'{prefix}_intercept_se'].to_numpy(),
+            'slope per 100 nt': rows[f'{prefix}_slope'].to_numpy(),
+            'slope per 100 nt s.e.': rows[f'{prefix}_slope_se'].to_numpy(),
+        }))
 
-    # Overlay AI prediction intercepts if available
-    pred_intercepts = valid_rows.get('pred_intercept', pd.Series([np.nan]*len(valid_rows))).tolist()
-    pred_intercepts_se = valid_rows.get('pred_intercept_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    if any(~pd.isna(pred_intercepts)):
-        ax1.errorbar(exon_lengths_int, pred_intercepts, yerr=pred_intercepts_se, fmt='^',
-                     color=PREDICTION_COLOR, markersize=8, capsize=4, label='NMDetective-AI')
-        # connect AI prediction points
-        ax1.plot(exon_lengths_int, pred_intercepts, color=PREDICTION_COLOR, linestyle='--', linewidth=1)
+    ax1.set_ylabel('Intercept')
+    ax2.set_ylabel('Slope per 100 nt')
+    ax2.set_xlabel('Exon length (nt)')
+    for ax in (ax1, ax2):
+        ax.grid(True, alpha=0.25)
+        ax.yaxis.set_major_locator(plt.MaxNLocator(4))
+    ax2.set_xticks([500, 1000, 1500, 2000, 2500, 3000, 3500])
+    fig.legend(*ax1.get_legend_handles_labels(), loc='outside upper center', ncol=3,
+               columnspacing=0.8, handlelength=1.6)
 
-    # Plot TCGA intercepts if available
-    tcga_intercepts = valid_rows.get('tcga_intercept', pd.Series([np.nan]*len(valid_rows))).tolist()
-    tcga_intercepts_se = valid_rows.get('tcga_intercept_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    if any(~pd.isna(tcga_intercepts)):
-        ax1.errorbar(exon_lengths_int, tcga_intercepts, yerr=tcga_intercepts_se, fmt='s',
-                     color=TCGA_COLOR, markersize=7, capsize=4, label='TCGA')
-        ax1.plot(exon_lengths_int, tcga_intercepts, color=TCGA_COLOR, linestyle=':', linewidth=1)
-
-    # Bottom: Slope per 100nt with error bars
-    ax2.errorbar(exon_lengths_int, slopes, yerr=slopes_se, fmt='s-', linewidth=2.5,
-                 color=plot_color, markersize=8, capsize=4, label='DMS')
-    ax2.set_ylabel('Slope per 100nt', fontsize=BASE_FONTSIZE, fontweight='bold')
-    ax2.set_xlabel('Exon length (nt)', fontsize=BASE_FONTSIZE, fontweight='bold')
-    ax2.tick_params(axis='x', labelsize=BASE_FONTSIZE, width=TICK_WIDTH)
-    ax2.tick_params(axis='y', labelsize=BASE_FONTSIZE, width=TICK_WIDTH)
-    for spine in ax2.spines.values():
-        spine.set_linewidth(AXIS_LINEWIDTH)
-    ax2.grid(True, alpha=0.25)
-    ax2.yaxis.set_major_locator(plt.MaxNLocator(4))
-
-    # Overlay AI prediction slopes if available
-    pred_slopes = valid_rows.get('pred_slope', pd.Series([np.nan]*len(valid_rows))).tolist()
-    pred_slopes_se = valid_rows.get('pred_slope_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    if any(~pd.isna(pred_slopes)):
-        ax2.errorbar(exon_lengths_int, pred_slopes, yerr=pred_slopes_se, fmt='D',
-                     color=PREDICTION_COLOR, markersize=8, capsize=4, label='AI prediction')
-        # connect AI prediction points
-        ax2.plot(exon_lengths_int, pred_slopes, color=PREDICTION_COLOR, linestyle='--', linewidth=1)
-
-    # Plot TCGA slopes if available
-    tcga_slopes = valid_rows.get('tcga_slope', pd.Series([np.nan]*len(valid_rows))).tolist()
-    tcga_slopes_se = valid_rows.get('tcga_slope_se', pd.Series([np.nan]*len(valid_rows))).tolist()
-    if any(~pd.isna(tcga_slopes)):
-        ax2.errorbar(exon_lengths_int, tcga_slopes, yerr=tcga_slopes_se, fmt='s',
-                     color=TCGA_COLOR, markersize=7, capsize=4, label='TCGA')
-        ax2.plot(exon_lengths_int, tcga_slopes, color=TCGA_COLOR, linestyle=':', linewidth=1)
-
-    # Add legends to subplots
-    ax1.legend(loc='best', fontsize=12)
-    ax2.legend(loc='best', fontsize=12)
-
-    plt.tight_layout()
+    table = pd.concat(data_rows, ignore_index=True)
+    bins = pd.DataFrame({'exon length (nt)': list(SUBLIB_RANGES),
+                         'TCGA exon length bin (nt)': [f'{lo}-{hi}' for lo, hi in SUBLIB_RANGES.values()]})
+    bins['exon length (nt)'] = bins['exon length (nt)'].str.replace('bps', '').astype(int)
+    table = table.merge(bins, on='exon length (nt)', how='left')
+    figstyle.attach_data(fig, {'3c': table})
     return fig
 
 
@@ -387,30 +342,27 @@ def plot_scatter_comparison(results_df):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate long exon regression parameters figure.
+    """Generate Fig. 3c.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
         figure_number=figure_number,
     )
-    
-    # Check if source data already exists
+
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         results_df = pd.read_csv(paths.source_data)
     else:
         logger.info("Processing data and calculating regression parameters...")
         results_df = process_data()
-        
-        # Save source data
         plot_columns = [
             'exon_length', 'dms_intercept', 'dms_slope', 'dms_r', 'dms_n',
             'dms_slope_se', 'dms_intercept_se',
@@ -421,16 +373,10 @@ def main(
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
         results_df[plot_columns].to_csv(paths.source_data, index=False)
         logger.info(f"Source data saved to {paths.source_data}")
-    
-    # Create and save figure
+
     fig = plot_scatter_comparison(results_df)
-    if fig is not None:
-        fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-        fig.savefig(paths.figure_pdf, bbox_inches='tight')
-        logger.info(f"Figure saved to {paths.figure_png}")
-        plt.close(fig)
-    
-    logger.success("Long exon regression complete!")
+    pdf = figstyle.save(fig, "Fig3", "c")
+    logger.success(f"Fig. 3c saved: {pdf}")
 
 
 if __name__ == "__main__":
