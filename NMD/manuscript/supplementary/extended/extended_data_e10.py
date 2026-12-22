@@ -1,6 +1,4 @@
-"""Create Extended Data Fig. 10 from the NMDetective-B+ summary."""
-
-import json
+"""Create Extended Data Fig. 10 from gnomAD inheritance analyses."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -8,96 +6,78 @@ from loguru import logger
 
 from NMD.config import MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR
 from NMD.manuscript.output import get_paths
-from NMD.manuscript.supplementary import nmdetective_b_plus_summary
+from NMD.manuscript.supplementary import gnomad_inheritance_analysis
 
 SCRIPT_NAME = "extended_data_e10"
 DPI = 300
 LEGACY_SOURCE = (
-    MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR / "source_data" / "FigS18" / "FigS18.xlsx"
+    MANUSCRIPT_SUPPLEMENTARY_FIGURES_DIR / "source_data" / "FigS17" / "FigS17.xlsx"
 )
-PREDICTION_COLUMNS = [
-    "split", "NMDeff_Norm", "nmdetective_b_plus_leaf",
-    "gencode_v26_distance_from_translation_start_nt",
-    "gencode_v26_distance_to_final_exon_exon_junction_nt",
-    "gencode_v26_containing_transcript_exon_length_nt",
-    "gencode_v26_distance_to_exon_5prime_end_nt",
-]
-
-
-def _parameter_dict(table):
-    """Restore nested fitted parameters from their plotting table."""
-    parameters = {}
-    for row in table.itertuples(index=False):
-        value = row.value
-        if isinstance(value, str):
-            try:
-                value = json.loads(value)
-            except json.JSONDecodeError:
-                pass
-        if row.group == "model":
-            parameters[row.parameter] = value
-        else:
-            parameters.setdefault(row.group, {})[row.parameter] = value
-    return parameters
-
-
-def _save_source_data(data, source_path):
+GENE_COLUMNS = ["n_variants", "log_odds_t1", "log_odds_t2", "inheritance_category"]
+CLINGEN_COLUMNS = ["NMDetective_AI", "clingen_annotation"]
+def _save_source_data(inheritance_data, source_path):
     """Save only values required to redraw Extended Data Fig. 10."""
-    predictions, parameters, genomic, dms, rule_ablation, smooth_gain = data
-    prediction_table = pd.concat(
-        [table.assign(split=split) for split, table in predictions.items()],
-        ignore_index=True,
-    )
+    gene_data, robust_counts, statistical_tests, clingen_data = inheritance_data
     with pd.ExcelWriter(source_path, engine="openpyxl") as writer:
-        prediction_table[PREDICTION_COLUMNS].to_excel(
-            writer, sheet_name="genomic_predictions", index=False
+        gene_data[GENE_COLUMNS].to_excel(writer, sheet_name="gene_annotations", index=False)
+        robust_counts.to_excel(writer, sheet_name="robust_direction", index=False)
+        statistical_tests[["comparison", "p_value"]].to_excel(
+            writer, sheet_name="statistical_tests", index=False
         )
-        nmdetective_b_plus_summary.parameter_table(parameters).to_excel(
-            writer, sheet_name="fitted_parameters", index=False
+        clingen_data[CLINGEN_COLUMNS].to_excel(
+            writer, sheet_name="clingen_annotations", index=False
         )
-        genomic.to_excel(writer, sheet_name="genomic_performance", index=False)
-        dms.to_excel(writer, sheet_name="dms_performance", index=False)
-        rule_ablation.to_excel(writer, sheet_name="rule_ablation", index=False)
-        smooth_gain.to_excel(writer, sheet_name="smooth_leaf_gain", index=False)
 
 
 def _load_source_data(source_path):
     """Load plotting data from an Extended Data Fig. 10 workbook."""
     sheets = pd.read_excel(source_path, sheet_name=None)
-    prediction_table = sheets["genomic_predictions"]
-    predictions = {
-        split: prediction_table[prediction_table["split"].eq(split)].copy()
-        for split in ("train", "validation", "test_GTex")
-    }
+    return _load_inheritance_source_data(sheets)
+
+
+def _load_inheritance_source_data(sheets):
+    """Load the four inheritance plotting tables from workbook sheets."""
     return (
-        predictions,
-        _parameter_dict(sheets["fitted_parameters"]),
-        sheets["genomic_performance"],
-        sheets["dms_performance"],
-        sheets["rule_ablation"],
-        sheets["smooth_leaf_gain"],
+        sheets["gene_annotations"],
+        sheets["robust_direction"],
+        sheets["statistical_tests"],
+        sheets["clingen_annotations"],
     )
 
 
 def _load_legacy_source_data():
-    """Load and reduce the former FigS18 plotting workbook."""
-    return _load_source_data(LEGACY_SOURCE)
+    """Load the former FigS17 plotting workbook."""
+    return (
+        pd.read_excel(LEGACY_SOURCE, sheet_name="Gene_Annotations"),
+        pd.read_excel(LEGACY_SOURCE, sheet_name="Robust_Direction"),
+        pd.read_excel(LEGACY_SOURCE, sheet_name="Statistical_Tests"),
+        pd.read_excel(LEGACY_SOURCE, sheet_name="ClinGen_Annotations"),
+    )
 
 
 def main(figure_label=None, figure_number=None, regenerate=False):
     """Generate Extended Data Fig. 10 and its plotting-only source workbook."""
     paths = get_paths(SCRIPT_NAME, figure_label, figure_number, ".xlsx")
+    canonical_sheets = {
+        "gene_annotations",
+        "robust_direction",
+        "statistical_tests",
+        "clingen_annotations",
+    }
     if paths.source_data.exists() and not regenerate:
-        data = _load_source_data(paths.source_data)
-    elif LEGACY_SOURCE.exists() and not regenerate:
-        data = _load_legacy_source_data()
-        _save_source_data(data, paths.source_data)
+        inheritance_data = _load_source_data(paths.source_data)
+        if set(pd.ExcelFile(paths.source_data).sheet_names) != canonical_sheets:
+            _save_source_data(inheritance_data, paths.source_data)
+    elif not regenerate and LEGACY_SOURCE.exists():
+        inheritance_data = _load_legacy_source_data()
+        _save_source_data(inheritance_data, paths.source_data)
     else:
-        raise FileNotFoundError(
-            "Regenerate FigS18 analysis outputs before rebuilding Extended Data Fig. 10"
-        )
+        inheritance_data = gnomad_inheritance_analysis.process_data(regenerate=True)
+        _save_source_data(inheritance_data, paths.source_data)
 
-    figure = nmdetective_b_plus_summary.plot_summary(*data)
+    figure = gnomad_inheritance_analysis.plot_from_table(
+        *inheritance_data, show_title=False
+    )
     figure.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
     figure.savefig(paths.figure_pdf, bbox_inches="tight")
     plt.close(figure)
