@@ -14,6 +14,7 @@ from scipy import stats as scipy_stats
 from loguru import logger
 
 from NMD.config import RAW_DATA_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "reinit_qpcr_validation"
@@ -48,63 +49,36 @@ def load_data() -> pd.DataFrame:
 # ── Plotting ──────────────────────────────────────────────────────────────────
 
 def plot_qpcr_validation(data: pd.DataFrame):
-    """Draw scatter plot of DMS fitness vs qPCR measurement with WT highlighted.
+    """Fig. 5e: DMS RNA levels against qPCR (-dCt) for 21 PTC variants; least-squares line
+    with Pearson r and two-sided P. The wild-type reporter (variant 4') is not plotted and,
+    since the final version, not included in r or the line (it was in the submitted r = 0.82)."""
+    fig, ax = figstyle.figure("Fig5", "e")
+    variants = data[data["WT_factor"] != "WT"]
+    ax.scatter(variants["mean_delta_CT"], variants["DMS_fitness"], color=POINT_COLOR, s=6, alpha=0.85,
+               linewidths=0, zorder=2)
+    r, p = scipy_stats.pearsonr(variants["mean_delta_CT"], variants["DMS_fitness"])
+    slope, intercept = np.polyfit(variants["mean_delta_CT"], variants["DMS_fitness"], 1)
+    x_range = np.linspace(variants["mean_delta_CT"].min(), variants["mean_delta_CT"].max(), 100)
+    ax.plot(x_range, slope * x_range + intercept, color=LINE_COLOR, linewidth=1.0, zorder=1)
+    ax.text(0.03, 0.97, f"r = {r:.2f}, P = {figstyle.format_p(p)} (n = {len(variants)})",
+            transform=ax.transAxes, va="top", fontsize=figstyle.BASE_PT)
+    ax.set_xlabel("qPCR (\u2212\u0394Ct)")
+    ax.set_ylabel("DMS (RNA levels)")
 
-    Args:
-        data: DataFrame with 'mean_delta_CT', 'DMS_fitness', and 'WT_factor'.
-
-    Returns:
-        matplotlib Figure.
-    """
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-
-    non_wt = data[data["WT_factor"] != "WT"]
-    # wt = data[data["WT_factor"] == "WT"]
-
-    # Only plot non-WT points
-    ax.scatter(
-        non_wt["mean_delta_CT"],
-        non_wt["DMS_fitness"],
-        color=POINT_COLOR,
-        s=40,
-        alpha=0.8,
-        edgecolors="none",
-        zorder=2,
-    )
-    # WT point and label are omitted
-
-    # Linear regression line
-    r, p = scipy_stats.pearsonr(data["mean_delta_CT"], data["DMS_fitness"])
-    slope, intercept = np.polyfit(data["mean_delta_CT"], data["DMS_fitness"], 1)
-    x_range = np.linspace(data["mean_delta_CT"].min(), data["mean_delta_CT"].max(), 100)
-    ax.plot(x_range, slope * x_range + intercept, color=LINE_COLOR, linewidth=2.5, zorder=1)
-
-    ax.text(
-        0.03, 0.95, f"r = {r:.2f}, p = {p:.1e}",
-        transform=ax.transAxes, fontsize=12, fontweight="bold",
-        verticalalignment="top",
-        bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
-    )
-
-    ax.set_title("DMS vs individual qPCR measurements", fontsize=14, fontweight="bold")
-    ax.set_xlabel("qPCR (−ΔCt)", fontsize=13, fontweight="bold")
-    ax.set_ylabel("DMS (RNA levels)", fontsize=13, fontweight="bold")
-    ax.tick_params(axis="both", labelsize=12)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    plt.tight_layout()
+    points = variants[["new_name", "mean_delta_CT", "DMS_fitness"]].rename(columns={
+        "new_name": "variant", "mean_delta_CT": "qPCR (-dCt)", "DMS_fitness": "DMS RNA levels"})
+    fit = pd.DataFrame([{"Pearson r": r, "two-sided P": p, "n": len(variants), "slope": slope,
+                         "intercept": intercept}])
+    figstyle.attach_data(fig, {"5e": points, "5e fit": fit})
     return fig
 
-
-# ── Main ──────────────────────────────────────────────────────────────────────
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate the DMS vs qPCR validation scatter figure."""
+    """Generate Fig. 5e (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
@@ -116,18 +90,14 @@ def main(
         data = pd.read_csv(paths.source_data)
     else:
         data = load_data()
+        source = data[["new_name", "DMS_fitness", "mean_delta_CT", "WT_factor"]].copy()
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-        data.to_csv(paths.source_data, index=False)
+        source.to_csv(paths.source_data, index=False)
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_qpcr_validation(data)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("DMS vs qPCR validation scatter complete!")
+    pdf = figstyle.save(fig, "Fig5", "e")
+    logger.success(f"Fig. 5e saved: {pdf}")
 
 
 if __name__ == "__main__":

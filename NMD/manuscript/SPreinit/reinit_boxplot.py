@@ -13,6 +13,7 @@ from scipy import stats as scipy_stats
 from loguru import logger
 
 from NMD.config import RAW_DATA_DIR, CONTRASTING_2_COLOURS
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "reinit_boxplot"
@@ -44,67 +45,49 @@ def load_data() -> pd.DataFrame:
 # ── Plotting ──────────────────────────────────────────────────────────────────
 
 def plot_boxplot(data: pd.DataFrame):
-    """Draw boxplot of RNA levels for AUG vs non-AUG UGA variants.
-
-    Args:
-        data: Filtered UGA-only DataFrame with 'AUG_presence' and 'fitness'.
-
-    Returns:
-        matplotlib Figure.
-    """
-    fig, ax = plt.subplots(figsize=(8, 3))
-
+    """Fig. 5b: RNA levels of UGA-PTC variants with and without a downstream AUG.
+    Two-sided Student's t-test. Boxes: median and quartiles; whiskers: furthest point
+    within 1.5 x IQR; circles: points beyond the whiskers."""
+    fig, ax = figstyle.figure("Fig5", "b")
     groups = ["no", "yes"]
     group_data = [data.loc[data["AUG_presence"] == g, "fitness"].values for g in groups]
-
-    bp = ax.boxplot(
-        group_data,
-        positions=[0, 1],
-        widths=0.5,
-        patch_artist=True,
-        showfliers=True,
-        vert=False,
-        flierprops=dict(marker="o", markersize=3, alpha=0.3),
-    )
-
+    bp = ax.boxplot(group_data, positions=[0, 1], widths=0.55, patch_artist=True, vert=False,
+                    medianprops=dict(color="black", linewidth=0.9),
+                    whiskerprops=dict(linewidth=0.5), capprops=dict(linewidth=0.5),
+                    boxprops=dict(linewidth=0.5),
+                    flierprops=dict(marker="o", markersize=1.8, markerfacecolor="none",
+                                    markeredgewidth=0.4, markeredgecolor="gray"))
     for patch, group in zip(bp["boxes"], groups):
         patch.set_facecolor(BOX_COLORS[group])
         patch.set_alpha(0.7)
-    for median in bp["medians"]:
-        median.set_color("black")
-        median.set_linewidth(2)
 
-    # t-test annotation
-    t_stat, p_val = scipy_stats.ttest_ind(group_data[1], group_data[0])
-    x_max = max(d.max() for d in group_data if len(d) > 0)
-    x_ann = x_max + 0.15
-    ax.plot([x_ann - 0.05, x_ann, x_ann, x_ann - 0.05], [0, 0, 1, 1],
-            color="black", linewidth=1.2)
-    p_str = f"p = {p_val:.1e}" if p_val < 0.01 else f"p = {p_val:.3f}"
-    ax.text(x_ann + 0.02, 0.5, p_str, ha="left", va="center",
-            fontsize=13, fontweight="bold")
+    test = scipy_stats.ttest_ind(group_data[1], group_data[0])
+    df_t = len(group_data[0]) + len(group_data[1]) - 2
+    x_ann = max(d.max() for d in group_data) + 0.15
+    ax.plot([x_ann - 0.05, x_ann, x_ann, x_ann - 0.05], [0, 0, 1, 1], color="black", linewidth=0.5)
+    ax.text(x_ann + 0.05, 0.5, f"P = {figstyle.format_p(test.pvalue)}", ha="left", va="center",
+            fontsize=figstyle.BASE_PT)
+    ax.set_yticks([0, 1], [f"No (n = {len(group_data[0])})", f"Yes (n = {len(group_data[1])})"])
+    ax.set_ylabel("Downstream\nAUG")
+    ax.set_xlabel("RNA levels (fitness)")
+    ax.set_xlim(right=x_ann + 0.75)
 
-    ax.set_title("AUG downstream stabilisation of UGA-PTC transcripts", fontsize=16, fontweight="bold")
-    ax.set_yticks([0, 1])
-    ax.set_yticklabels(["No", "Yes"], fontsize=15)
-    ax.set_ylabel("AUG downstream", fontsize=16, fontweight="bold")
-    ax.set_xlabel("RNA levels (fitness)", fontsize=16, fontweight="bold")
-    ax.tick_params(axis="x", labelsize=13)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    plt.tight_layout()
+    points = pd.DataFrame({"downstream AUG": data["AUG_presence"], "RNA levels (fitness)": data["fitness"]})
+    stats_table = pd.DataFrame([{
+        "group": g, "n": len(v), "median": np.median(v), "Q1": np.percentile(v, 25),
+        "Q3": np.percentile(v, 75), "mean": v.mean()} for g, v in zip(["no AUG", "AUG"], group_data)])
+    test_table = pd.DataFrame([{"test": "two-sided Student's t-test", "t": test.statistic,
+                                "df": df_t, "P": test.pvalue}])
+    figstyle.attach_data(fig, {"5b": points, "5b statistics": stats_table, "5b test": test_table})
     return fig
 
-
-# ── Main ──────────────────────────────────────────────────────────────────────
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate the AUG vs non-AUG boxplot figure."""
+    """Generate Fig. 5b (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
@@ -122,13 +105,8 @@ def main(
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_boxplot(data)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("Reinitiation boxplot complete!")
+    pdf = figstyle.save(fig, "Fig5", "b")
+    logger.success(f"Fig. 5b saved: {pdf}")
 
 
 if __name__ == "__main__":

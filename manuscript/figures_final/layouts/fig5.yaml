@@ -1,0 +1,57 @@
+# Fig. 5 layout (mm, top-left origin). Legend target < 300 words -> max height 185 mm.
+# Hexamer panel removed; the PTC-position panel is h (as cited in the text).
+# Two columns (a, b, c | d, e, f) above the two full-width box-plot panels g and h.
+figure: Fig5
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 2   # 5f: alpha-tag and actin blot strips, native resolution (>= 300 ppi)
+panels:
+  - name: a         # draw.io: manuscript/figures/drawio/Reinit.drawio, exported at 108 mm
+    x: 3
+    y: 0
+    w: 108
+    h: 27.1
+    letters: [[a, -3, 0]]
+  - name: b         # NMD/manuscript/SPreinit/reinit_boxplot.py
+    x: 0
+    y: 29
+    w: 116
+    h: 25
+    letters: [[b, 0, 0]]
+  - name: c         # reinit_intercistronic.py
+    x: 0
+    y: 56
+    w: 116
+    h: 45
+    letters: [[c, 0, 0]]
+  - name: d         # reinit_kozak.py
+    x: 118
+    y: 0
+    w: 62
+    h: 37
+    letters: [[d, 0, 0]]
+  - name: e         # reinit_qpcr_validation.py
+    x: 118
+    y: 39
+    w: 62
+    h: 37
+    letters: [[e, 0, 0]]
+  - name: f         # reinit_western.py (blot strips from manuscript/Westerns)
+    x: 118
+    y: 78
+    w: 62
+    h: 23
+    letters: [[f, 0, 0]]
+  - name: g         # NMD/manuscript/context/context_upstream_codon.py
+    x: 0
+    y: 103
+    w: 180
+    h: 42
+    letters: [[g, 0, 0]]
+  - name: h         # context_ptc_position.py (submitted as panel i)
+    x: 0
+    y: 147
+    w: 180
+    h: 38
+    letters: [[h, 0, 0]]

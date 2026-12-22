@@ -15,7 +15,7 @@ import sys
 import pandas as pd
 from openpyxl.utils import get_column_letter
 
-from NMD.config import PROCESSED_DATA_DIR, VAL_CHRS
+from NMD.config import PROCESSED_DATA_DIR, RAW_DATA_DIR, VAL_CHRS
 from NMD.manuscript.figstyle import FINAL_DIR, panel_data_path
 
 
@@ -87,12 +87,24 @@ def _fig4a_library_counts() -> dict[str, pd.DataFrame]:
                                  "PTCs sequenced": counts["sp_total"], "Genes": counts["sp_genes"]}])}
 
 
+def _fig5a_library_counts() -> dict[str, pd.DataFrame]:
+    """Fig. 5a: PTC variants in the BRCA1 reinitiation library as sequenced (the wild-type row is not a PTC
+    and is not counted, as in 2b and 4a)."""
+    raw = pd.read_csv(RAW_DATA_DIR / "DMS" / "BRCA1_SPR.csv", usecols=["WT", "stop_type"])
+    wild_type = int((raw["WT"] == True).sum())  # noqa: E712
+    counts = raw["stop_type"].value_counts()
+    return {"5a": pd.DataFrame([{
+        "Library": "Reinitiation (BRCA1 minigene)", "PTC variants sequenced": len(raw) - wild_type, "UGA": counts.get("UGA", 0), "UAA": counts.get("UAA", 0),
+        "UAG": counts.get("UAG", 0)}])}
+
+
 # Panel order per figure: a schematic builder, or the name of a panel's recorded data
 CONTENTS = {
     "Fig1": [lambda: {"1a": _fig1a_dataset_counts()}, "b", "c", "def", "g"],
     "Fig2": [_fig2bc_library_counts, "de", "f", "g"],
     "Fig3": [_fig3a_library_counts, "b", "c", "d", "e", "f", "g"],
     "Fig4": [_fig4a_library_counts, "b", "c", "d", "e", "f", "g", "h"],
+    "Fig5": [_fig5a_library_counts, "b", "c", "d", "e", "g", "h"],  # 5f blots: Fig5f_uncropped_blots.pdf
 }
 
 

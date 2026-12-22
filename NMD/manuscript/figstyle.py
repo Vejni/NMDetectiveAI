@@ -22,6 +22,7 @@ from pathlib import Path
 
 import matplotlib
 import matplotlib.pyplot as plt
+import matplotlib._mathtext as _mathtext
 import yaml
 from matplotlib import font_manager
 
@@ -182,8 +183,14 @@ def save(fig, figure_id: str, panel: str):
     return pdf
 
 
+# Mathtext draws superscripts at 0.7 x the text size, which puts the exponent of a P value below the
+# journal's 5 pt minimum for any text <= 7 pt. At 0.85 a 6 pt P value has a 5.1 pt exponent.
+_mathtext.SHRINK_FACTOR = 0.85
+
+
 def format_p(p: float, digits: int = 2) -> str:
-    """P value as mathtext '1.5 × 10^{-19}' (no e-notation)."""
+    """P value as mathtext '1.5 × 10^{-19}' (no e-notation); write it at BASE_PT so the
+    exponent stays >= 5 pt."""
     if p >= 1e-3:
         return f"{p:.{digits}g}"
     mantissa, exponent = f"{p:.{digits - 1}e}".split("e")

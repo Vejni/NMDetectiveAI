@@ -14,6 +14,7 @@ from scipy import stats as scipy_stats
 from loguru import logger
 
 from NMD.config import RAW_DATA_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "reinit_kozak"
@@ -57,57 +58,34 @@ def load_data() -> pd.DataFrame:
 # ── Plotting ──────────────────────────────────────────────────────────────────
 
 def plot_kozak(data: pd.DataFrame):
-    """Draw scatter plot of Kozak similarity vs mean AUG-driven stabilisation.
-
-    Args:
-        data: DataFrame with 'kozak_similarity' and 'fitness_per_AUG'.
-
-    Returns:
-        matplotlib Figure.
-    """
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-
-    ax.scatter(
-        data["kozak_similarity"],
-        data["fitness_per_AUG"],
-        color=POINT_COLOR,
-        s=40,
-        alpha=0.7,
-        edgecolors="none",
-    )
-
-    # Linear regression
+    """Fig. 5d: mean AUG-driven stabilisation per AUG position against Kozak similarity;
+    least-squares line with Pearson r and two-sided P."""
+    fig, ax = figstyle.figure("Fig5", "d")
+    ax.scatter(data["kozak_similarity"], data["fitness_per_AUG"], color=POINT_COLOR, s=5, alpha=0.75,
+               linewidths=0)
     r, p = scipy_stats.pearsonr(data["kozak_similarity"], data["fitness_per_AUG"])
     slope, intercept = np.polyfit(data["kozak_similarity"], data["fitness_per_AUG"], 1)
     x_range = np.linspace(data["kozak_similarity"].min(), data["kozak_similarity"].max(), 100)
-    ax.plot(x_range, slope * x_range + intercept, color=LINE_COLOR, linewidth=2.5)
+    ax.plot(x_range, slope * x_range + intercept, color=LINE_COLOR, linewidth=1.0)
+    ax.text(0.03, 0.97, f"r = {r:.2f}, P = {figstyle.format_p(p, 2)} (n = {len(data)})",
+            transform=ax.transAxes, va="top", fontsize=figstyle.BASE_PT)
+    ax.set_xlabel("Kozak similarity")
+    ax.set_ylabel("AUG-driven RNA\nstabilisation")
+    ax.set_ylim(top=data["fitness_per_AUG"].max() + 0.15)
 
-    ax.text(
-        0.03, 0.95, f"r = {r:.2f}, p = {p:.1e}",
-        transform=ax.transAxes, fontsize=12, fontweight="bold",
-        verticalalignment="top",
-        bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
-    )
-
-    ax.set_title("Kozak context and AUG-driven\ntranscript stabilisation", fontsize=14, fontweight="bold")
-    ax.set_xlabel("Kozak similarity", fontsize=13, fontweight="bold")
-    ax.set_ylabel("AUG-driven RNA stabilisation", fontsize=13, fontweight="bold")
-    ax.tick_params(axis="both", labelsize=12)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    plt.tight_layout()
+    points = data[["AUG", "kozak_similarity", "fitness_per_AUG"]].rename(columns={
+        "kozak_similarity": "Kozak similarity", "fitness_per_AUG": "mean AUG-driven RNA stabilisation"})
+    fit = pd.DataFrame([{"Pearson r": r, "two-sided P": p, "n": len(data), "slope": slope, "intercept": intercept}])
+    figstyle.attach_data(fig, {"5d": points, "5d fit": fit})
     return fig
 
-
-# ── Main ──────────────────────────────────────────────────────────────────────
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate the Kozak similarity correlation figure."""
+    """Generate Fig. 5d (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
@@ -119,18 +97,14 @@ def main(
         data = pd.read_csv(paths.source_data)
     else:
         data = load_data()
+        source = data[["AUG", "fitness_per_AUG", "kozak_similarity"]].copy()
         paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-        data.to_csv(paths.source_data, index=False)
+        source.to_csv(paths.source_data, index=False)
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_kozak(data)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("Reinitiation Kozak correlation complete!")
+    pdf = figstyle.save(fig, "Fig5", "d")
+    logger.success(f"Fig. 5d saved: {pdf}")
 
 
 if __name__ == "__main__":

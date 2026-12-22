@@ -1,5 +1,5 @@
 """
-Upstream codon and amino acid effect on NMD prediction error (Fig 8k).
+Upstream codon and amino acid effect on NMD prediction error (Fig. 5g).
 
 Boxplot of the loess-model residual (observed - predicted RNA levels),
 grouped by the codon immediately upstream of the PTC, with amino acid
@@ -15,6 +15,7 @@ from Bio.Data.CodonTable import standard_dna_table
 from loguru import logger
 
 from NMD.config import RAW_DATA_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "context_upstream_codon"
@@ -23,9 +24,8 @@ SCRIPT_NAME = "context_upstream_codon"
 GENES_139_FILE = RAW_DATA_DIR / "DMS" / "genes_139.csv"
 
 # ── Visual ────────────────────────────────────────────────────────────────────
-FIGURE_SIZE = (7, 5)
-DPI = 300
 Y_LIM = (-3, 2.0)
+AA_ROW_OFFSET_PT = 15.5
 
 # ── Amino acid biochemical groups and colours ─────────────────────────────────
 _AA_GROUPS: dict[str, str] = {
@@ -81,93 +81,76 @@ def load_data() -> pd.DataFrame:
     return df
 
 
-# ── Plotting ──────────────────────────────────────────────────────────────────
-
 def plot_upstream_codon(data: pd.DataFrame):
-    """Boxplot of loess residuals grouped by upstream codon, annotated with amino acids.
+    """Fig. 5g: loess residual (observed - predicted RNA level) per codon immediately upstream of
+    the PTC, boxes coloured by the amino-acid property; whiskers 1.5 x IQR, outliers not drawn."""
+    fig, ax = figstyle.figure("Fig5", "g")
 
-    Args:
-        data: DataFrame with 'threents_upPTC' and 'residual' columns.
-
-    Returns:
-        matplotlib Figure.
-    """
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-
-    # Sort codons alphabetically (matching R script)
     ordered_codons = sorted(data["threents_upPTC"].unique())
-    # Translate each codon to amino acid
     ordered_aas = [_codon_to_aa(c) for c in ordered_codons]
-
-    # Prepare boxplot data in order
     box_data = [
         data.loc[data["threents_upPTC"] == codon, "residual"].dropna().values
         for codon in ordered_codons
     ]
 
+    lw = figstyle.LINE_PT
     bp = ax.boxplot(
         box_data,
         positions=range(len(ordered_codons)),
         widths=0.65,
         patch_artist=True,
         showfliers=False,
-        medianprops=dict(color="black", linewidth=1.2),
-        whiskerprops=dict(linewidth=0.8),
-        capprops=dict(linewidth=0.8),
-        boxprops=dict(linewidth=0.8),
+        medianprops=dict(color="black", linewidth=lw * 1.5),
+        whiskerprops=dict(linewidth=lw),
+        capprops=dict(linewidth=lw),
+        boxprops=dict(linewidth=lw),
     )
-    # Color each box by biochemical AA group
     for patch, aa in zip(bp["boxes"], ordered_aas):
-        group = _AA_GROUPS.get(aa, "unknown")
-        patch.set_facecolor(_GROUP_COLORS[group])
+        patch.set_facecolor(_GROUP_COLORS[_AA_GROUPS.get(aa, "unknown")])
         patch.set_alpha(0.85)
 
-    # Red dashed reference line at 0
-    ax.axhline(y=0, color="red", linestyle="--", linewidth=1)
+    ax.axhline(y=0, color="red", linestyle="--", linewidth=lw, zorder=0)
 
-    # X-axis: codon labels (rotated)
     ax.set_xticks(range(len(ordered_codons)))
-    ax.set_xticklabels(ordered_codons, rotation=90, fontsize=7, va="top")
+    ax.set_xticklabels(ordered_codons, rotation=90, fontsize=figstyle.SMALL_PT)
+    ax.set_xlim(-0.5, len(ordered_codons) - 0.5)
+    ax.set_ylim(Y_LIM)
+    # Amino-acid letters in a row under the rotated codon labels, as submitted
+    sec = ax.secondary_xaxis("bottom")
+    sec.spines["bottom"].set_position(("outward", AA_ROW_OFFSET_PT))
+    sec.spines["bottom"].set_visible(False)
+    sec.set_xticks(range(len(ordered_codons)))
+    sec.set_xticklabels(ordered_aas, fontsize=figstyle.SMALL_PT, fontweight="bold")
+    sec.tick_params(length=0, pad=0)
+    for label, aa in zip(sec.get_xticklabels(), ordered_aas):
+        label.set_color(_GROUP_COLORS.get(_AA_GROUPS.get(aa, "unknown"), "#333333"))
 
-    # Amino acid single-letter labels just below the rotated codon labels
-    xform = ax.get_xaxis_transform()  # x=data coords, y=axes fraction
-    for i, aa in enumerate(ordered_aas):
-        ax.text(
-            i, -0.22, aa,
-            transform=xform,
-            ha="center", va="top",
-            fontsize=7, fontweight="bold",
-            color=_GROUP_COLORS.get(_AA_GROUPS.get(aa, "unknown"), "#333333"),
-            clip_on=False,
-        )
-
-    # Compact legend for AA groups
-    legend_handles = [
-        mpatches.Patch(facecolor=col, label=grp, alpha=0.85)
+    handles = [
+        mpatches.Patch(facecolor=col, label=grp, alpha=0.85, linewidth=lw, edgecolor="black")
         for grp, col in _GROUP_COLORS.items() if grp != "unknown"
     ]
-    ax.legend(
-        handles=legend_handles,
-        title="AA property",
-        fontsize=7,
-        title_fontsize=7,
-        loc="upper right",
-        framealpha=0.8,
-        handlelength=1.2,
-        handleheight=0.9,
-    )
+    fig.legend(handles=handles, title="Amino-acid property", loc="outside right upper",
+               handlelength=1.0, handleheight=0.8, frameon=False)
 
-    ax.set_title("Upstream codon effect on NMD prediction error", fontsize=11, fontweight="bold")
-    ax.set_ylim(Y_LIM)
-    ax.set_xlim(-0.5, len(ordered_codons) - 0.5)
-    ax.set_xlabel("Codon upstream of the PTC", fontsize=11, fontweight="bold")
-    ax.set_ylabel("Observed − Predicted (RNA levels)", fontsize=11, fontweight="bold")
-    ax.tick_params(axis="y", labelsize=10)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    sec.set_xlabel("Codon upstream of the PTC")
+    ax.set_ylabel("Observed − predicted\nRNA level")
 
-    plt.tight_layout()
-    plt.subplots_adjust(bottom=0.30)
+    counts = pd.Series([len(d) for d in box_data], index=ordered_codons)
+    stats = pd.DataFrame({
+        "codon": ordered_codons,
+        "amino acid": ordered_aas,
+        "amino-acid property": [_AA_GROUPS.get(a, "unknown") for a in ordered_aas],
+        "n": counts.values,
+        "median": [np.median(d) for d in box_data],
+        "Q1": [np.percentile(d, 25) for d in box_data],
+        "Q3": [np.percentile(d, 75) for d in box_data],
+        "lower whisker": [w.get_ydata()[1] for w in bp["whiskers"][0::2]],
+        "upper whisker": [w.get_ydata()[1] for w in bp["whiskers"][1::2]],
+    })
+    points = data[["gene", "PTCposition", "threents_upPTC", "up_aa", "residual"]].rename(columns={
+        "PTCposition": "PTC position (codon)", "threents_upPTC": "upstream codon",
+        "up_aa": "upstream amino acid", "residual": "observed - predicted RNA level"})
+    figstyle.attach_data(fig, {"5g": points, "5g boxes": stats})
     return fig
 
 
@@ -178,7 +161,7 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate the upstream codon effect figure."""
+    """Generate Fig. 5g (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
         figure_label=figure_label,
@@ -196,13 +179,8 @@ def main(
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_upstream_codon(data)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("Context upstream codon plot complete!")
+    pdf = figstyle.save(fig, "Fig5", "g")
+    logger.success(f"Fig. 5g saved: {pdf}")
 
 
 if __name__ == "__main__":
