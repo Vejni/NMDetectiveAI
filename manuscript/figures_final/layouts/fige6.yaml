@@ -1,0 +1,11 @@
+# Extended Data Fig. 6 layout (mm, top-left origin).
+figure: FigE6
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - {name: key, x: 0, y: 0, w: 180, h: 4, letters: []}
+  - {name: a, x: 0, y: 4, w: 180, h: 66, letters: [[a, 0, 0]]}
+  - {name: b, x: 0, y: 71, w: 180, h: 50, letters: [[b, 0, 0]]}
+  - {name: c, x: 0, y: 122, w: 180, h: 63, letters: [[c, 0, 0]]}

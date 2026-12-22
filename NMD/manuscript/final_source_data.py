@@ -111,6 +111,7 @@ CONTENTS = {
     "FigE3": ["a", "b", "c", "d"],
     "FigE4": list("abcdefghijklm"),
     "FigE5": list("abcdefgh"),
+    "FigE6": list("abc"),
 }
 
 

@@ -124,3 +124,10 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - c, d: positions per gene added. R² moved from the legend into the parameter box.
 - e–h: the median is a dashed line, with its value printed beside n, mean and s.d. The y-axis is "Genes" (was "Count"). Each panel shows the 1st–99th percentile of 16,247 genes (n = 15,921), as submitted.
 - Text: ED 5 legend. It called e–h box plots, but they are histograms. It said three replicates for both libraries; ATP7A has two, as in ED 4. Error bars are now defined (editor).
+
+### Extended Data Fig. 6
+- Rebuilt at 180 × 185 mm in Arial 5.5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE6.xlsx`). Panel titles removed; one shared key. Plotted values unchanged.
+- a: positions per stop codon added to each exon-length title (editor: exact n for 6a). Codon ticks are integers.
+- b: the lines joining the points are removed (Ignasi). They joined the libraries in alphabetical order of exon length, so they looked random. Linear fits kept. The x-axis states which library each index 1–9 is.
+- c: the key gave one DMS slope and one TCGA slope, taken from the 125–250 bp panel only. Each panel now prints its own slopes per 100 nt, with r and n, above the plot.
+- Text: ED 6 legend. Defines the error bars, fits and CI band; gives the TCGA exon-length windows; n per panel.
