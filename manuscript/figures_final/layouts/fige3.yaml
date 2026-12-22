@@ -1,0 +1,31 @@
+# Extended Data Fig. 3 layout (mm, top-left origin).
+figure: FigE3
+width_mm: 180
+height_mm: 100
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: a         # extended_data_e3.py: hyperparameter sweep
+    x: 0
+    y: 0
+    w: 180
+    h: 48
+    letters: [[a, 0, 0]]
+  - name: b         # indel classes
+    x: 0
+    y: 50
+    w: 62
+    h: 50
+    letters: [[b, 0, 0]]
+  - name: c         # frameshift reading frame
+    x: 63
+    y: 50
+    w: 46
+    h: 50
+    letters: [[c, 0, 0]]
+  - name: d         # artificial in-frame indels
+    x: 110
+    y: 50
+    w: 70
+    h: 50
+    letters: [[d, 0, 0]]

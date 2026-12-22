@@ -1,6 +1,7 @@
 """Create Extended Data Fig. 3 from model-selection and indel analyses."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -97,3 +98,106 @@ def main(figure_label=None, figure_number=None, regenerate=False):
 
 if __name__ == "__main__":
     main()
+
+
+# ============================================================================
+# FINAL (JOURNAL) FORMAT, redrawn from the submitted Source Data
+# ============================================================================
+
+FINAL_FIGURE = "FigE3"
+SELECTED_ID = hyperparameter_sweep.SELECTED_ID
+# PTCs per subset in panel b (held-out somatic TCGA, chr1 and chr17), counted from the final
+# dataset with indel_sensitivity.variant_class; the submitted sheet lacked them.
+CLASS_N = {"overall": 774, "SNV": 368, "FS insertions": 119, "FS deletions": 287}
+CLASS_LABELS = {"overall": "All", "SNV": "SNVs", "FS insertions": "Frameshift\ninsertions",
+                "FS deletions": "Frameshift\ndeletions"}
+FRAME_LABELS = {"+1 / -2": "+1 / −2", "-1 / +2": "−1 / +2"}
+
+
+def _sweep_panel(sweep):
+    from matplotlib.lines import Line2D
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, "a")
+    selected = sweep["Index"].eq(SELECTED_ID)
+    running = sweep["Best Val Loss"].cummin()
+    ax.scatter(sweep.loc[~selected, "Index"], sweep.loc[~selected, "Best Val Loss"], s=9,
+               color=hyperparameter_sweep.COLOR_OTHER, linewidths=0, zorder=2)
+    ax.plot(sweep["Index"], running, color="0.25", linestyle=(0, (3, 2)), linewidth=0.8, zorder=1)
+    ax.scatter(sweep.loc[selected, "Index"], sweep.loc[selected, "Best Val Loss"], s=16,
+               color=hyperparameter_sweep.COLOR_SELECTED, linewidths=0, zorder=3)
+    ax.set_xlim(0, len(sweep) + 1)
+    ax.set_xticks([1, *range(5, len(sweep) + 1, 5)])
+    ax.set_xlabel("Configuration (search order)")
+    ax.set_ylabel("Best validation loss")
+    ax.legend(handles=[
+        Line2D([], [], marker="o", markersize=3, linestyle="none", markeredgewidth=0,
+               color=hyperparameter_sweep.COLOR_OTHER, label="Other configurations"),
+        Line2D([], [], color="0.25", linestyle=(0, (3, 2)), linewidth=0.8, label="Running minimum"),
+        Line2D([], [], marker="o", markersize=4, linestyle="none", markeredgewidth=0,
+               color=hyperparameter_sweep.COLOR_SELECTED,
+               label=f"Final configuration ({SELECTED_ID})"),
+    ], loc="upper right")
+    running_sheet = sweep.rename(columns={"Index": "configuration", "Best Val Loss": "best validation loss"})
+    running_sheet["running minimum"] = running.to_numpy()
+    running_sheet["final configuration"] = selected.to_numpy()
+    return figstyle.attach_data(fig, {"a": running_sheet})
+
+
+def _bar_panel(panel, labels, values, counts):
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, panel)
+    x = np.arange(len(values))
+    ax.bar(x, values, width=0.65, color=figstyle.AI_COLOR, linewidth=0)
+    for xi, value, n in zip(x, values, counts):
+        ax.text(xi, value + 0.015, f"{value:.2f}\n(n = {n:,})", ha="center", va="bottom",
+                fontsize=figstyle.SMALL_PT)
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.tick_params(axis="x", length=0)
+    ax.set_ylim(0, 0.9)
+    ax.set_ylabel("Spearman ρ")
+    return fig
+
+
+def _artificial_panel(artificial):
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, "d")
+    constructs = ["wild type", "3-bp insertion", "3-bp deletion"]
+    series = [artificial.loc[artificial["construct"].eq(c), "prediction"] for c in constructs]
+    ax.boxplot(series, widths=0.55, showfliers=False, patch_artist=True,
+               boxprops={"facecolor": "#e0e0e0", "linewidth": 0.5},
+               medianprops={"color": "black", "linewidth": 0.7},
+               whiskerprops={"linewidth": 0.5}, capprops={"linewidth": 0.5})
+    rng = np.random.default_rng(0)
+    for i, values in enumerate(series, start=1):
+        ax.scatter(i + rng.uniform(-0.12, 0.12, len(values)), values, s=3,
+                   color=figstyle.AI_COLOR, linewidths=0, zorder=3)
+    ax.set_xticks([1, 2, 3])
+    ax.set_xticklabels([f"{c[0].upper()}{c[1:]}\n(n = {len(s)})" for c, s in zip(constructs, series)])
+    ax.tick_params(axis="x", length=0)
+    ax.set_ylabel("NMDetective-AI prediction")
+    return figstyle.attach_data(fig, {"d": artificial})
+
+
+def main_final():
+    """Extended Data Fig. 3 in journal format from the submitted Source Data workbook."""
+    from NMD.config import PROJ_ROOT
+    from NMD.manuscript import figstyle
+
+    source = PROJ_ROOT / "manuscript" / "extended" / "source_data" / "FigE3.xlsx"
+    sweep, metrics, frame_metrics, artificial = _load_source_data(source)
+    figstyle.save(_sweep_panel(sweep), FINAL_FIGURE, "a")
+
+    counts = [CLASS_N[s] for s in metrics["subset"]]
+    fig = _bar_panel("b", [CLASS_LABELS[s] for s in metrics["subset"]], metrics["spearman"], counts)
+    figstyle.attach_data(fig, {"b": metrics.assign(n=counts)[["subset", "n", "spearman"]]})
+    figstyle.save(fig, FINAL_FIGURE, "b")
+
+    fig = _bar_panel("c", [FRAME_LABELS[s] for s in frame_metrics["subset"]],
+                     frame_metrics["spearman"], frame_metrics["n"])
+    figstyle.attach_data(fig, {"c": frame_metrics})
+    figstyle.save(fig, FINAL_FIGURE, "c")
+    figstyle.save(_artificial_panel(artificial), FINAL_FIGURE, "d")

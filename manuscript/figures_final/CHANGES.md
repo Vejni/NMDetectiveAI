@@ -106,3 +106,8 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - j–l: colour scale fixed at 1–400 PTCs per hexagon for all three cohorts. Each panel had its own scale, and only one colour bar was shown.
 - m–o: first expression bin relabelled "<5" TPM; it was labelled "1–5", but the bin is [−∞, 5). PTCs per bin added under each label (editor: exact n for 2m–o). y-axis "Normalized NMD efficiency" becomes "NMD efficiency or prediction", since the panels also show raw efficiency and predictions. The somatic <5 TPM bin (n = 5) overlays its points (journal: points shown when n ≤ 10).
 - Text: ED 2 legend. Normalization sets the mean of last-exon PTCs to −0.5 and of rule-triggering PTCs to 0.5; values are not bounded by ±0.5 as the legend said.
+
+### Extended Data Fig. 3
+- Rebuilt at 180 × 100 mm in Arial 5.5–6 pt from the submitted Source Data (`manuscript/extended/source_data/FigE3.xlsx`). Plot titles and the boxed "Final configuration" callout removed; the key now names the final configuration (11, the lowest validation loss of the 42). Bars in the NMDetective-AI colour. Plotted values unchanged.
+- b: n added per subset (all 774, SNVs 368, frameshift insertions 119, deletions 287 held-out somatic PTCs; editor: exact n), counted from the final dataset. ρ printed on the bars as in c.
+- d: outlier circles removed. They duplicated points that are already overlaid. n = 30 transcripts per construct added (editor: exact n for 3d).
