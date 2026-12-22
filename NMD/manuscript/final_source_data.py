@@ -109,6 +109,7 @@ CONTENTS = {
     "FigE1": ["a", "b", "c"],
     "FigE2": ["a", "d", "g", "j", "k", "l", "m", "n", "o"],  # a, d, g carry the sheets of a-c, d-f, g-i
     "FigE3": ["a", "b", "c", "d"],
+    "FigE4": list("abcdefghijklm"),
 }
 
 

@@ -1,0 +1,21 @@
+# Extended Data Fig. 4 layout (mm, top-left origin).
+figure: FigE4
+width_mm: 180
+height_mm: 136
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - {name: key, x: 0, y: 0, w: 180, h: 4, letters: []}
+  - {name: a, x: 0, y: 4, w: 40, h: 42, letters: [[a, 0, 0]]}
+  - {name: b, x: 40, y: 4, w: 35, h: 42, letters: [[b, 0, 0]]}
+  - {name: c, x: 75, y: 4, w: 35, h: 42, letters: [[c, 0, 0]]}
+  - {name: d, x: 110, y: 4, w: 35, h: 42, letters: [[d, 0, 0]]}
+  - {name: e, x: 145, y: 4, w: 35, h: 42, letters: [[e, 0, 0]]}
+  - {name: f, x: 0, y: 47, w: 40, h: 39, letters: [[f, 0, 0]]}
+  - {name: g, x: 40, y: 47, w: 35, h: 39, letters: [[g, 0, 0]]}
+  - {name: h, x: 75, y: 47, w: 35, h: 39, letters: [[h, 0, 0]]}
+  - {name: i, x: 110, y: 47, w: 35, h: 39, letters: [[i, 0, 0]]}
+  - {name: j, x: 145, y: 47, w: 35, h: 39, letters: [[j, 0, 0]]}
+  - {name: k, x: 0, y: 88, w: 60, h: 48, letters: [[k, 0, 0]]}
+  - {name: l, x: 60, y: 88, w: 60, h: 48, letters: [[l, 0, 0]]}
+  - {name: m, x: 120, y: 88, w: 60, h: 48, letters: [[m, 0, 0]]}

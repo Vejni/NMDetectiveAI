@@ -1,6 +1,7 @@
 """Create Extended Data Fig. 4 from DMS quality-control analyses."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -133,3 +134,176 @@ def main(figure_label=None, figure_number=None, regenerate=False):
 
 if __name__ == "__main__":
     main()
+
+
+# ============================================================================
+# FINAL (JOURNAL) FORMAT, redrawn from the submitted Source Data
+# ============================================================================
+
+FINAL_FIGURE = "FigE4"
+START_PROX = "Start-proximal DMS\n(103 quality genes)"
+LIBRARIES = {
+    "ATP7A penultimate exon": "ATP7A penultimate exon",
+    "BRCA1 penultimate exon": "BRCA1 penultimate exon",
+    "BRCA1 start-proximal": "BRCA1 start-proximal",
+    START_PROX: "Start-proximal, 103 genes",
+    "Long exon DMS\n(BRCA1)": "BRCA1 long exon",
+}
+PAIR_COLORS = replicate_correlations.PAIR_COLORS
+STOP_COLORS = {**stop_codon_levels.STOP_COLORS, "UGG": "#c8c8c8"}
+
+
+def _replicate_panel(panel, observations, statistics, library, ylabel, title):
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, panel)
+    data = observations.loc[observations["dataset"].eq(library)]
+    stats = statistics.loc[statistics["dataset"].eq(library)].sort_values("pair_index")
+    low = min(data["replicate_x"].min(), data["replicate_y"].min())
+    high = max(data["replicate_x"].max(), data["replicate_y"].max())
+    pad = (high - low) * 0.04
+    limits = (low - pad, high + pad)
+    for index, pair in data.groupby("pair_index"):
+        ax.scatter(pair["replicate_x"], pair["replicate_y"], s=0.6, color=PAIR_COLORS[index],
+                   alpha=0.35, linewidths=0, rasterized=False)
+    ax.plot(limits, limits, color="black", linestyle=(0, (3, 2)), linewidth=0.5)
+    ax.set_xlim(limits)
+    ax.set_ylim(limits)
+    ax.set_aspect("equal")
+    lines = []
+    for row in stats.itertuples(index=False):
+        n = int(data["pair_index"].eq(row.pair_index).sum())
+        lines.append((f"ρ = {row.spearman_rho:.2f} (n = {n:,})", PAIR_COLORS[row.pair_index]))
+    for i, (text, color) in enumerate(lines):
+        ax.text(0.03, 0.97 - i * 0.1, text, transform=ax.transAxes, ha="left", va="top",
+                color=color, fontsize=5,
+                bbox={"facecolor": "white", "alpha": 0.75, "linewidth": 0, "pad": 0.3})
+    ax.set_xlabel("RNA level, replicate i")
+    ax.set_ylabel(ylabel)
+    if title:
+        ax.set_title(title, fontsize=figstyle.BASE_PT, pad=2)
+    return fig
+
+
+def _stop_panel(panel, observations, statistics, library, ylabel, title):
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, panel)
+    data = observations.loc[observations["panel"].eq(library)]
+    order = stop_codon_levels.STOP_ORDER
+    series = [data.loc[data["stop_type"].eq(s), "RNA_level"] for s in order]
+    boxes = ax.boxplot(series, widths=0.55, patch_artist=True, showfliers=False,
+                       medianprops={"color": "white", "linewidth": 0.7},
+                       whiskerprops={"linewidth": 0.5}, capprops={"linewidth": 0.5},
+                       boxprops={"linewidth": 0.5})
+    for patch, stop in zip(boxes["boxes"], order):
+        patch.set_facecolor(STOP_COLORS[stop])
+    boxes["medians"][0].set_color("black")
+    whisker_ends = [line.get_ydata()[1] for line in boxes["whiskers"]]
+    low, high = min(whisker_ends), max(whisker_ends)
+    span = high - low
+    stats = statistics.loc[statistics["panel"].eq(library)].set_index("test_stop")
+    for position, stop in enumerate(order[1:], start=2):
+        row = stats.loc[stop]
+        ax.text(position, high + span * 0.06,
+                f"FC = {row.fold_change:.2f}\nP = " + figstyle.format_p(row.pvalue).replace(" $\\times$", "\n$\\times$"),
+                ha="center", va="bottom", fontsize=figstyle.BASE_PT)
+    ax.set_ylim(low - span * 0.05, high + span * 0.5)
+    ax.set_xticks(range(1, len(order) + 1))
+    ax.set_xticklabels([f"{s}\n(n = {len(v)})" for s, v in zip(order, series)])
+    ax.tick_params(axis="x", length=0)
+    ax.set_ylabel(ylabel)
+    ax.set_title(title, fontsize=figstyle.BASE_PT, pad=2)
+    return fig
+
+
+def _key_panel(panel, handles, ncol):
+    from NMD.manuscript import figstyle
+
+    fig, ax = figstyle.figure(FINAL_FIGURE, panel)
+    ax.axis("off")
+    ax.legend(handles=handles, loc="center", ncol=ncol, columnspacing=1.5)
+    return fig
+
+
+ANALYSED_GENES_SOURCE = "Fig4f.csv"  # submitted Fig. 4 Source Data: the 96 analysed genes
+
+
+def _start_prox_96(min_output_reads=10):
+    """Panel i: start-proximal replicate pairs restricted to the 96 analysed genes.
+
+    The submitted panel used the 103 genes flagged good quality; the text and Figs 4-5 use the 96
+    that remain after dropping genes with >50% of variants above wild-type fitness.
+    """
+    from itertools import combinations
+    from scipy.stats import spearmanr
+    from NMD.config import PROJ_ROOT
+
+    genes = set(pd.read_csv(PROJ_ROOT / "manuscript" / "figures" / "source_data" / "Fig4"
+                            / ANALYSED_GENES_SOURCE)["gene"])
+    config = next(c for c in replicate_correlations.DATASETS if c["name"] == START_PROX)
+    data = replicate_correlations._load_dataset(config)
+    data = data.loc[data["gene"].isin(genes)]
+    observations, statistics = [], []
+    for index, (first, second) in enumerate(combinations(range(3), 2)):
+        x, y = config["fitness"][first], config["fitness"][second]
+        mask = data[[x, y]].notna().all(axis=1)
+        mask &= data[config["counts"][first]].ge(min_output_reads)
+        mask &= data[config["counts"][second]].ge(min_output_reads)
+        pair = data.loc[mask, [x, y]].rename(columns={x: "replicate_x", y: "replicate_y"})
+        label = f"R{first + 1} vs R{second + 1}"
+        observations.append(pair.assign(dataset=START_PROX, pair_label=label, pair_index=index))
+        statistics.append({"dataset": START_PROX, "pair_label": label, "pair_index": index,
+                           "spearman_rho": spearmanr(pair["replicate_x"], pair["replicate_y"])[0]})
+    return pd.concat(observations, ignore_index=True), pd.DataFrame(statistics), len(genes)
+
+
+def main_final():
+    """Extended Data Fig. 4 in journal format from the submitted Source Data workbook."""
+    from matplotlib.lines import Line2D
+    from NMD.config import PROJ_ROOT
+    from NMD.manuscript import figstyle
+
+    source = PROJ_ROOT / "manuscript" / "extended" / "source_data" / "FigE4.xlsx"
+    all_obs, all_stats, filt_obs, filt_stats, stop_obs, stop_stats = _load_source_data(source)
+    i_obs, i_stats, n_genes = _start_prox_96()
+    filt_obs = pd.concat([filt_obs.loc[filt_obs["dataset"].ne(START_PROX)], i_obs], ignore_index=True)
+    filt_stats = pd.concat([filt_stats.loc[filt_stats["dataset"].ne(START_PROX)], i_stats], ignore_index=True)
+
+    for row, (letters, observations, statistics, row_label) in enumerate((
+        ("abcde", all_obs, all_stats, "All variants"),
+        ("fghij", filt_obs, filt_stats, "≥10 output reads"),
+    )):
+        for column, (panel, (library, title)) in enumerate(zip(letters, LIBRARIES.items())):
+            ylabel = f"{row_label}\nRNA level, replicate j" if column == 0 else "RNA level, replicate j"
+            if panel == "i":
+                title = f"Start-proximal, {n_genes} genes"
+            fig = _replicate_panel(panel, observations, statistics, library, ylabel,
+                                   title if row == 0 or panel == "i" else None)
+            data = observations.loc[observations["dataset"].eq(library)]
+            stats = statistics.loc[statistics["dataset"].eq(library)]
+            counts = data.groupby("pair_label").size().rename("n").reset_index()
+            figstyle.attach_data(fig, {
+                f"{panel} {title}"[:31]: data[["pair_label", "replicate_x", "replicate_y"]].rename(
+                    columns={"replicate_x": "RNA level, replicate i", "replicate_y": "RNA level, replicate j"}),
+                f"{panel} Spearman": stats[["pair_label", "spearman_rho"]].merge(counts, on="pair_label"),
+            })
+            figstyle.save(fig, FINAL_FIGURE, panel)
+
+    for panel, library in zip("klm", stop_codon_levels.PANEL_SPECS):
+        name = library[0]
+        title = LIBRARIES[name]
+        fig = _stop_panel(panel, stop_obs, stop_stats, name, "RNA level" if panel == "k" else "", title)
+        data = stop_obs.loc[stop_obs["panel"].eq(name), ["stop_type", "RNA_level"]]
+        tests = stop_stats.loc[stop_stats["panel"].eq(name), ["test_stop", "fold_change", "pvalue"]]
+        tests = tests.rename(columns={"test_stop": "PTC vs UGG", "fold_change": "fold change",
+                                      "pvalue": "P (two-sided Mann-Whitney U)"})
+        figstyle.attach_data(fig, {f"{panel} {title}": data, f"{panel} tests": tests})
+        figstyle.save(fig, FINAL_FIGURE, panel)
+
+    figstyle.save(_key_panel("key", [
+        Line2D([], [], marker="o", markersize=3, linestyle="none", markeredgewidth=0,
+               color=PAIR_COLORS[i], label=label)
+        for i, label in enumerate(("Replicates 1 vs 2", "1 vs 3", "2 vs 3"))
+    ] + [Line2D([], [], color="black", linestyle=(0, (3, 2)), linewidth=0.5, label="Identity")],
+        ncol=4), FINAL_FIGURE, "key")
