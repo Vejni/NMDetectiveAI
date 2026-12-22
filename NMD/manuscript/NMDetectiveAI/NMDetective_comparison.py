@@ -316,6 +316,7 @@ def plot_from_table(results_df):
     other_splits = [s for s in VALIDATION_CHROMOSOME_SPLITS if s != "chr1_chr17"]
     split_offsets = np.linspace(-width * 0.3, width * 0.3, len(other_splits))
     point_kw = dict(s=5, facecolor="white", edgecolor="black", linewidth=0.4, zorder=3)
+    plotted = []  # rows of Source Data: one per bar and per point
 
     for model_index, model_name in enumerate(MODEL_ORDER):
         offset = (model_index - 1.5) * width
@@ -329,6 +330,10 @@ def plot_from_table(results_df):
         r2_bar = np.maximum(r2, 0)
         ax.bar(x + offset, r2_bar, width, color=color, alpha=0.55, linewidth=0)
         ax.bar(x + offset, rho - r2_bar, width, bottom=r2_bar, color=color, linewidth=0)
+        for i, dataset_name in enumerate(datasets):
+            plotted.append({"Dataset": dataset_name, "Model": model_name, "Shown as": "bar",
+                            "Training holdout": "chr1, chr17 (final model)",
+                            "Spearman ρ": rho[i], "R²": r2[i]})
 
         for i, dataset_name in enumerate(datasets):
             rho_top, r2_top = rho[i], r2_bar[i]
@@ -339,6 +344,10 @@ def plot_from_table(results_df):
                 px = i + offset + split_offsets
                 ax.scatter(px, obs["Spearman ρ"], marker="o", **point_kw)
                 ax.scatter(px, obs["R²"].clip(lower=0), marker="^", **point_kw)
+                for split, row in obs.iterrows():
+                    plotted.append({"Dataset": dataset_name, "Model": model_name, "Shown as": "point",
+                                    "Training holdout": split.replace("_", ", "),
+                                    "Spearman ρ": row["Spearman ρ"], "R²": row["R²"]})
                 rho_top = max(rho_top, obs["Spearman ρ"].max())
                 r2_top = max(r2_top, obs["R²"].max())
             ax.text(i + offset, rho_top + 0.012, f"{rho[i]:.2f}", ha="center", va="bottom",
@@ -367,6 +376,9 @@ def plot_from_table(results_df):
     labels = MODEL_ORDER + ["Spearman ρ", "R²"]
     fig.legend(handles, labels, loc="outside upper center", ncol=3, columnspacing=1.0,
                handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)})
+    table = pd.DataFrame(plotted)
+    table["Note"] = np.where(table["R²"] < 0, "negative R² drawn as 0, labelled ~0", "")
+    figstyle.attach_data(fig, {"1c": table})
     return fig
 
 
@@ -377,7 +389,7 @@ def plot_from_table(results_df):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
     """Generate NMDetective model comparison bar plot.
 

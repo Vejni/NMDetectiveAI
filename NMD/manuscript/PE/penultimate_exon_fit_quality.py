@@ -115,6 +115,20 @@ def plot_r2_histogram(df, highlighted_genes):
             fontsize=figstyle.SMALL_PT,
             bbox=dict(boxstyle='round,pad=0.3', facecolor='white', alpha=0.9, edgecolor='0.8', linewidth=0.5))
 
+    genes = df.loc[df['r2'].notna(), ['gene_name', 'transcript_id', 'r2']].rename(
+        columns={'gene_name': 'Gene', 'transcript_id': 'Transcript', 'r2': 'R² of 4PL fit'})
+    genes['Highlighted (dashed line)'] = genes['Gene'].isin(gene_r2_values)
+    printed = pd.DataFrame([
+        {'Quantity': 'n genes', 'Value': n},
+        {'Quantity': 'Mean R²', 'Value': r2_values.mean()},
+        {'Quantity': 'Median R² (dotted line)', 'Value': median_r2},
+        {'Quantity': 'Genes with R² ≥ 0.7', 'Value': int((r2_values >= 0.7).sum())},
+        {'Quantity': 'Genes with R² ≥ 0.9', 'Value': int((r2_values >= 0.9).sum())},
+        {'Quantity': f'Histogram bins (0-1)', 'Value': BINS},
+        {'Quantity': 'Axis range shown (R²)', 'Value': '0.7-1.0; statistics use all genes'},
+    ])
+    figstyle.attach_data(fig, {'2f': genes, '2f statistics': printed})
+
     bin_centers = (bins[:-1] + bins[1:]) / 2
     export_data = pd.DataFrame({'r2_bin_center': bin_centers, 'count': counts})
     highlight_df = pd.DataFrame([{'gene': gene, 'r2': r2} for gene, r2 in gene_r2_values.items()])

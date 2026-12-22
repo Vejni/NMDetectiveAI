@@ -341,12 +341,26 @@ def plot_pe_curves_with_ci(df_ci, highlighted_genes):
     genes = [i for i, label in enumerate(labels) if label.split(" ")[0] in highlighted_genes]
     other = [i for i in range(len(labels)) if i not in genes]
     gene_legend = ax.legend([handles[i] for i in genes], [labels[i] for i in genes], loc='lower left',
-                            title='Gene (MAX, MIN, I, ER)', framealpha=0.9, frameon=True,
+                            title='Gene (a, d, c, b)', framealpha=0.9, frameon=True,
                             edgecolor='0.8', fancybox=False, labelspacing=0.25)
     ax.add_artist(gene_legend)
     fig.legend([handles[i] for i in other], [labels[i] for i in other], loc='outside upper center',
                ncol=len(other), frameon=False)
     ax.grid(True, alpha=0.3)
+
+    band = df_ci.rename(columns={'position': 'Distance from last exon junction (nt)',
+                                 'median': 'Median, all genes (dashed line)',
+                                 'lower_ci': '2.5th percentile, all genes', 'upper_ci': '97.5th percentile, all genes'})
+    curves = pd.concat([curve.assign(Gene=gene) for gene, curve in gene_curves.items()])[
+        ['Gene', 'position', 'prediction']].rename(
+        columns={'position': 'Distance from last exon junction (nt)', 'prediction': 'Fitted 4PL curve'})
+    params = []
+    for gene in gene_curves:
+        p_ = load_gene_fit_params(gene)
+        params.append({'Gene': gene, 'a (upstream plateau)': p_['a'], 'd (junction-proximal plateau)': p_['d'],
+                       'c (nt from junction)': p_['c_absolute'], 'c (scaled x)': p_['c'], 'b (Hill slope)': p_['b'],
+                       'Window start (nt)': p_['x_min'], 'Window end (nt)': p_['x_max']})
+    figstyle.attach_data(fig, {'2g band': band, '2g curves': curves, '2g parameters': pd.DataFrame(params)})
 
     export_data = {'ci_bounds': df_ci, **{f'{gene}_curve': curve for gene, curve in gene_curves.items()}}
     return fig, export_data

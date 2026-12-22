@@ -513,6 +513,28 @@ def plot_from_table(df_plot):
                             mutation_scale=5)
         )
     
+    # Source Data: every plotted point; error-bar ends only where a bar is drawn
+    table = pd.DataFrame({
+        "Gene": df_plot["gene_name"].values,
+        "Variant (codon numbered from 0)": df_plot["annotation"].values,
+        "Variant type": df_plot["stopgain"].values,
+        "Observations (n)": df_plot["count"].values,
+        f"{y_label} (median)": observations,
+        "NMDetective-AI prediction": pred_nmdetective_ai,
+        "NMDetective-B (refit) prediction": pred_nmdetective_b,
+        "Annotated (filled, labelled, error bar)": annotation_mask,
+    })
+    if xerr_ai is not None:
+        table["Observed 25th percentile"] = np.where(annotation_mask, ci_lower, np.nan)
+        table["Observed 75th percentile"] = np.where(annotation_mask, ci_upper, np.nan)
+        table["Error bar left end (x)"] = np.where(annotation_mask, pred_nmdetective_ai - xerr_ai[0], np.nan)
+        table["Error bar right end (x)"] = np.where(annotation_mask, pred_nmdetective_ai + xerr_ai[1], np.nan)
+    printed = pd.DataFrame([
+        {"Model": "NMDetective-AI", "Spearman ρ": rho_ai, "R²": r2_ai, "n PTCs": len(df_plot)},
+        {"Model": "NMDetective-B (refit)", "Spearman ρ": rho_b, "R²": r2_b, "n PTCs": len(df_plot)},
+    ])
+    figstyle.attach_data(fig, {"1g": table, "1g statistics": printed})
+
     # Formatting
     ax.set_xlabel('Predicted normalized NMD efficiency')
     ax.set_ylabel(f'{y_label}')

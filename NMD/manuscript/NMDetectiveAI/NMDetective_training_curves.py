@@ -196,6 +196,16 @@ def plot_from_table(df_plot):
     ax.set_xlim(0, x.max())
     ax.grid(True, alpha=0.3, linestyle=":", zorder=0)
     ax.legend(loc="lower right")
+
+    curves = pd.DataFrame({"Training step": x})
+    for key in styles:
+        curves[f"{LABELS[key]} (validation Pearson r)"] = df_plot[f"{key}_val_correlation_smooth"]
+    markers = [{"Marker": "Selected model (lowest validation loss)", "Training step": SELECTED_CHECKPOINT_STEP,
+                "Validation Pearson r": best_y}]
+    if not crossing_steps.empty:
+        markers.append({"Marker": "Random initialization reaches probing-only performance",
+                        "Training step": crossing_step, "Validation Pearson r": probing_endpoint})
+    figstyle.attach_data(fig, {"1b curves": curves, "1b markers": pd.DataFrame(markers)})
     return fig
 
 
@@ -206,7 +216,7 @@ def plot_from_table(df_plot):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
     """Generate the training-curves figure.
 

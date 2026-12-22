@@ -611,7 +611,7 @@ def _fit_4pl(pred_points, pe_start, pe_end):
 LABEL_RED = "#c94f5c"  # darker shade of JUNCTION_COLOR, for legible line labels
 
 
-def _equation_box(ax, numerator, c, b, d):
+def _equation_box(ax, a, c, b, d):
     """4PL equation as a stacked fraction from plain 6/5 pt text (mathtext would shrink it below 5 pt)."""
     from matplotlib.lines import Line2D
     from matplotlib.offsetbox import AnchoredOffsetbox, DrawingArea, HPacker, TextArea, VPacker
@@ -629,11 +629,14 @@ def _equation_box(ax, numerator, c, b, d):
     width = denominator.get_bbox(renderer).width / renderer.points_to_pixels(1.0) + 1
     bar = DrawingArea(width, 0.8)
     bar.add_artist(Line2D([0, width], [0.4, 0.4], color="black", lw=0.5))
-    fraction = VPacker(children=[text(f"{numerator:.3g}"), bar, denominator], align="center", pad=0, sep=1)
+    # numerator a - d, written out with its two fitted values (d < 0 gives "a + |d|")
+    op = "+" if d < 0 else "\u2212"
+    numerator = f"{minus(a)} {op} {minus(abs(d))}"
+    fraction = VPacker(children=[text(numerator), bar, denominator], align="center", pad=0, sep=1)
     sign = "+" if d >= 0 else "\u2212"
     equation = HPacker(children=[text("NMDeff", fontstyle="italic"), text(" \u2248 "), fraction,
                                  text(f" {sign} {minus(abs(d))}")], align="center", pad=0, sep=0)
-    title = text("4PL fit (x: window position scaled to 0\u20131)", figstyle.SMALL_PT, fontweight="bold")
+    title = text("4PL fit equation", figstyle.SMALL_PT, fontweight="bold")
     content = VPacker(children=[title, equation], align="left", pad=0, sep=2)
     box = AnchoredOffsetbox(loc="lower left", child=content, pad=0.3, borderpad=0, frameon=True,
                             bbox_to_anchor=(0.008, 0.04), bbox_transform=ax.transAxes)
@@ -650,8 +653,10 @@ def plot_from_table(df):
 
     logger.info("Generating plot from processed data...")
     fig, axes = figstyle.figure("Fig2", "de", nrows=2)
+    sheets = {}
     for idx, gene_name in enumerate(["BRCA1", "ATP7A"]):
         ax = axes[idx]
+        letter = "de"[idx]
         gene_df = df[df["gene"] == gene_name]
         pred_df = gene_df[gene_df["data_type"] == "prediction"].sort_values("ptc_position")
         obs_df = gene_df[gene_df["data_type"] == "observation"].sort_values("ptc_position")
@@ -701,6 +706,37 @@ def plot_from_table(df):
         corr_tcga = stats.spearmanr(tcga_at_obs, dms_target)[0]
         shape_r2_tcga = stats.pearsonr(tcga_at_obs, dms_loess_at_obs)[0] ** 2
 
+        tcga_sorted = genomic_ptc_plot.sort_values("ptc_position", kind="stable")
+        sheets[f"2{letter} NMDetective"] = pd.DataFrame({
+            "PTC position (nt)": pred_points["ptc_position"].values,
+            "NMDetective-AI, median over 3 stop codons (crosses)": pred_points["prediction_ai"].values,
+            "NMDetective-B (refit) (dotted line)": pred_points["prediction_b"].values,
+        })
+        sheets[f"2{letter} DMS observations"] = pd.DataFrame({
+            "PTC position (nt)": obs_df_plot["ptc_position"].values,
+            "Stop codon": obs_df_plot["stop_type"].values,
+            "NMD efficiency (DMS)": obs_df_plot["prediction"].values,
+        })
+        sheets[f"2{letter} DMS LOESS"] = pd.DataFrame({
+            "PTC position (nt)": dms_loess_x,
+            "DMS median per position": obs_values[np.argsort(obs_positions)],
+            "DMS LOESS fit": dms_loess_y,
+        })
+        sheets[f"2{letter} TCGA LOESS"] = pd.DataFrame({
+            "PTC position (nt)": x_smooth,
+            "TCGA PTC NMD efficiency (LOESS input)": tcga_sorted["prediction"].values,
+            "TCGA LOESS fit": y_smooth,
+            "Bootstrap 95% CI lower": y_lower,
+            "Bootstrap 95% CI upper": y_upper,
+        })
+        stats_row = {"Panel": letter, "Gene": gene_name, "Last exon junction (nt)": penultimate_junction,
+                     "55 nt threshold (nt)": penultimate_junction - 55,
+                     "n DMS PTCs": len(obs_df_plot), "n TCGA PTCs": len(genomic_ptc_plot),
+                     "NMDetective-AI ρ": corr_ai, "NMDetective-AI shape r²": shape_r2_ai,
+                     "NMDetective-B (refit) ρ": corr_b, "NMDetective-B (refit) shape r²": shape_r2_b,
+                     "TCGA LOESS ρ": corr_tcga, "TCGA LOESS shape r²": shape_r2_tcga,
+                     "DMS LOESS R²": dms_loess_r_squared}
+
         sigmoid_label = None
         try:
             popt_sig, x_range = _fit_4pl(pred_points, pe_start, pe_end)
@@ -717,8 +753,17 @@ def plot_from_table(df):
             sigmoid_label = f"NMDetective-AI 4PL fit (ρ = {corr_sig:.3f}, shape r² = {shape_r2_sig:.3f})"
 
             a_val, d_val, c_val, b_val = popt_sig
+            sheets[f"2{letter} 4PL fit"] = pd.DataFrame({
+                "PTC position (nt)": pe_start + x_sig_norm * x_range,
+                "x (position scaled to 0-1 across the window)": x_sig_norm,
+                "NMDetective-AI 4PL fit": y_sig,
+            })
+            stats_row.update({"NMDetective-AI 4PL fit ρ": corr_sig, "NMDetective-AI 4PL fit shape r²": shape_r2_sig,
+                              "4PL a": a_val, "4PL d": d_val, "4PL c (scaled x)": c_val, "4PL b": b_val,
+                              "4PL a - d (printed numerator)": a_val - d_val,
+                              "Window start (nt)": pe_start, "Window end (nt)": pe_end})
             # y = d + (a - d) / (1 + (x / c)^b); the numerator is printed as its value, a - d
-            _equation_box(ax, a_val - d_val, c_val, b_val, d_val)
+            _equation_box(ax, a_val, c_val, b_val, d_val)
 
         # Reference lines and their labels
         ax.axvline(penultimate_junction, color=JUNCTION_COLOR, ls="-", alpha=0.8, lw=0.8, zorder=1)
@@ -757,14 +802,17 @@ def plot_from_table(df):
         handles = [(h[1], h[0]) if isinstance(h, tuple) else h for h in handles]
         ax.legend(handles, labels, loc="upper right", frameon=True, framealpha=0.9, edgecolor="0.8",
                   fancybox=False, handlelength=1.8, borderaxespad=0.2, labelspacing=0.2)
+        # printed values of this panel, one per row
+        sheets[f"2{letter} statistics"] = pd.Series(stats_row).rename("Value").rename_axis("Quantity").reset_index()
 
+    figstyle.attach_data(fig, sheets)
     return fig
 
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
     model_path: Path | str = MODEL_PATH,
 ):
     """Generate penultimate exon predictions figure.

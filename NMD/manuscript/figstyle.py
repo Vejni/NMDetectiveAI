@@ -150,11 +150,34 @@ def panel_path(figure_id: str, panel: str, suffix: str = ".pdf") -> Path:
     return out_dir / f"{figure_id}{panel}{suffix}"
 
 
+def attach_data(fig, sheets: dict):
+    """Record the values a panel draws, as {sheet name: DataFrame}; `save` writes them.
+
+    Sheets hold exactly what is plotted (points, curves, bands, printed statistics)
+    and become the panel's part of the figure's Source Data workbook.
+    """
+    fig.source_data = sheets
+    return fig
+
+
+def panel_data_path(figure_id: str, panel: str):
+    return FINAL_DIR / "source_data" / "panels" / f"{figure_id}{panel}.xlsx"
+
+
 def save(fig, figure_id: str, panel: str):
-    """Save the panel PDF (vector, exact size) and a PNG preview; no tight bbox."""
+    """Save the panel PDF (vector, exact size), a PNG preview and, if attached, its plotted data."""
     pdf = panel_path(figure_id, panel, ".pdf")
     fig.savefig(pdf)
     fig.savefig(panel_path(figure_id, panel, ".png"), dpi=300)
+    sheets = getattr(fig, "source_data", None)
+    if sheets:
+        import pandas as pd
+
+        out = panel_data_path(figure_id, panel)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with pd.ExcelWriter(out, engine="openpyxl") as writer:
+            for name, table in sheets.items():
+                table.to_excel(writer, sheet_name=name, index=False)
     plt.close(fig)
     return pdf
 

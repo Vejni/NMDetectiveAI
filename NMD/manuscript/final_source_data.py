@@ -1,22 +1,26 @@
-"""Build one Source Data workbook per final main figure (one sheet per panel).
+"""Build the Source Data workbook of a final main figure (the file uploaded to the journal).
 
 Usage: python -m NMD.manuscript.final_source_data Fig1
-Writes manuscript/figures_final/source_data/<Fig>.xlsx from the panel source
-data in manuscript/figures/source_data/<Fig>/ (plotted values only).
+Writes manuscript/figures_final/source_data/<Fig>.xlsx.
+
+Each plotting script records exactly what it draws (points, curves, bands and the
+numbers printed on the panel) with `figstyle.attach_data`; `figstyle.save` writes
+those tables next to the panel PDF in source_data/panels/. This module joins them
+in panel order, adds the counts shown in schematic panels, and puts a "Contents"
+sheet first. Rebuild the panels before running this, so data and figure match.
 """
 
 import sys
 
 import pandas as pd
+from openpyxl.utils import get_column_letter
 
-from NMD.config import MANUSCRIPT_FIGURES_DIR, PROCESSED_DATA_DIR, VAL_CHRS
-from NMD.manuscript.figstyle import FINAL_DIR
-
-SRC = MANUSCRIPT_FIGURES_DIR / "source_data"
+from NMD.config import PROCESSED_DATA_DIR, VAL_CHRS
+from NMD.manuscript.figstyle import FINAL_DIR, panel_data_path
 
 
-def _fig1_dataset_counts() -> pd.DataFrame:
-    """Fig. 1a: SNV/indel counts per set (training, validation = chr1+chr17, test)."""
+def _fig1a_dataset_counts() -> pd.DataFrame:
+    """Fig. 1a Dataset box: SNV/indel counts per set (training, validation = chr1+chr17, test)."""
     rows = []
     for source, name in [("somatic_TCGA", "TCGA somatic"), ("germline_TCGA", "TCGA germline"), ("GTEx", "GTEx")]:
         data = pd.read_csv(PROCESSED_DATA_DIR / "PTC" / f"{source}.csv")
@@ -29,84 +33,70 @@ def _fig1_dataset_counts() -> pd.DataFrame:
         for set_name in sets.unique():
             mask = sets == set_name
             rows.append({"Set": set_name, "Dataset": name, "SNVs": int((mask & snv).sum()),
-                         "Indels": int((mask & ~snv).sum()), "Total": int(mask.sum())})
+                         "Indels": int((mask & ~snv).sum())})
     table = pd.DataFrame(rows)
+    totals = table.groupby("Set", as_index=False)[["SNVs", "Indels"]].sum().assign(Dataset="Shown in panel (sum)")
+    table = pd.concat([table, totals], ignore_index=True)
     order = {"Training": 0, "Validation": 1, "Test": 2}
     return table.sort_values(["Set", "Dataset"], key=lambda c: c.map(order) if c.name == "Set" else c)
 
 
-def fig1() -> dict[str, pd.DataFrame]:
-    src = SRC / "Fig1"
-    def_sheets = pd.read_excel(src / "Fig1def.xlsx", sheet_name=None)
-    fig1c = pd.read_csv(src / "Fig1c.csv")
-    fig1c["Dataset"] = fig1c["Dataset"].str.replace("\n", " ")
-    return {
-        "Fig1a": _fig1_dataset_counts(),
-        "Fig1b": pd.read_csv(src / "Fig1b.csv"),
-        "Fig1c": fig1c,
-        "Fig1d": def_sheets["Panel_A_Split_Half"],
-        "Fig1e": def_sheets["Panel_B_Somatic_Germline"],
-        "Fig1f": def_sheets["Panel_C_Somatic_GTEx"],
-        "Fig1g": pd.read_csv(src / "Fig1g.csv"),
-    }
-
-
-def _fig2_window(sheet: pd.DataFrame) -> pd.DataFrame:
-    """Fig. 2d-e rows inside the plotted window (200 nt upstream to 100 nt downstream of the junction)."""
-    junction = sheet["penultimate_junction"].iloc[0]
-    keep = sheet["ptc_position"].between(junction - 200, junction + 100)
-    return sheet[keep].drop(columns=["prediction_b"]).assign(
-        prediction_b_refit=sheet.loc[keep, "prediction_b"])
-
-
-def fig2() -> dict[str, pd.DataFrame]:
-    from NMD.config import MANUSCRIPT_TABLES_DIR
+def _fig2bc_library_counts() -> dict[str, pd.DataFrame]:
+    """Fig. 2b and 2c: PTCs per DMS library as sequenced, before filtering."""
     from NMD.manuscript.PE.dms_schematics import library_counts
 
-    src = SRC / "Fig2"
     counts = library_counts()
-    analysed = counts["analysed"]
-    libraries = pd.DataFrame([
-        {"Library": "Penultimate exon", "PTCs sequenced": counts["pe_total"], "PTCs analysed": analysed["pe_total"],
-         "Genes": counts["pe_genes"], "Exon lengths": None},
-        {"Library": "Long exon (BRCA1)", "PTCs sequenced": counts["le_total"], "PTCs analysed": analysed["le_total"],
-         "Genes": 1, "Exon lengths": counts["le_lengths"]},
-        {"Library": "Start proximal", "PTCs sequenced": counts["sp_total"], "PTCs analysed": analysed["sp_total"],
-         "Genes": f'{counts["sp_genes"]} sequenced, {analysed["sp_genes"]} analysed', "Exon lengths": None},
+    b = pd.DataFrame([
+        {"Library": "Penultimate exon rule", "PTCs sequenced": counts["pe_total"], "Genes": counts["pe_genes"],
+         "Exon lengths": None},
+        {"Library": "Long exon rule", "PTCs sequenced": counts["le_total"], "Genes": 1,
+         "Exon lengths": counts["le_lengths"]},
+        {"Library": "Start proximal rule", "PTCs sequenced": counts["sp_total"], "Genes": counts["sp_genes"],
+         "Exon lengths": None},
     ])
-    minigenes = pd.DataFrame([{"Minigene": gene, "PTCs sequenced": n, "PTCs analysed": analysed["pe_per_gene"][gene]}
-                              for gene, n in sorted(counts["pe_per_gene"].items())])
-    de = pd.read_excel(src / "Fig2de.xlsx", sheet_name=None)
-    fits = pd.read_csv(MANUSCRIPT_TABLES_DIR / "penultimate_exon_fits.csv")
-    g = pd.read_excel(src / "Fig2g.xlsx", sheet_name=None)
-    band = g["ci_bounds"].rename(columns={"lower_ci": "percentile_2.5", "upper_ci": "percentile_97.5"})
-    curves = pd.concat([g[f"{gene}_curve"].assign(gene=gene) for gene in ("PTEN", "TP53", "BRCA2")])
-    params = fits[fits.gene_name.isin(["PTEN", "TP53", "BRCA2"])][
-        ["gene_name", "transcript_id", "a", "d", "c", "c_absolute", "b", "r2", "x_min", "x_max"]
-    ].rename(columns={"a": "MAX", "d": "MIN", "c": "I_scaled", "c_absolute": "I_nt", "b": "ER"})
-    return {
-        "Fig2b": libraries,
-        "Fig2c": minigenes,
-        "Fig2d": _fig2_window(de["Panel_A_BRCA1"]),
-        "Fig2e": _fig2_window(de["Panel_B_ATP7A"]),
-        "Fig2f": fits[["gene_name", "transcript_id", "r2"]],
-        "Fig2g_band": band,
-        "Fig2g_curves": curves[["gene", "position", "prediction"]],
-        "Fig2g_parameters": params,
-    }
+    c = pd.DataFrame([{"Minigene": gene, "PTCs sequenced (n)": n}
+                      for gene, n in sorted(counts["pe_per_gene"].items())])
+    return {"2b": b, "2c": c}
 
 
-BUILDERS = {"Fig1": fig1, "Fig2": fig2}
+# Panel order per figure: a schematic builder, or the name of a panel's recorded data
+CONTENTS = {
+    "Fig1": [lambda: {"1a": _fig1a_dataset_counts()}, "b", "c", "def", "g"],
+    "Fig2": [_fig2bc_library_counts, "de", "f", "g"],
+}
+
+
+def _panel_sheets(figure: str, panel: str) -> dict[str, pd.DataFrame]:
+    path = panel_data_path(figure, panel)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} missing: rebuild panel {figure}{panel} first")
+    return pd.read_excel(path, sheet_name=None)
+
+
+def build(figure: str) -> dict[str, pd.DataFrame]:
+    sheets = {}
+    for item in CONTENTS[figure]:
+        sheets.update(item() if callable(item) else _panel_sheets(figure, item))
+    return sheets
 
 
 def main(figure: str):
-    out_dir = FINAL_DIR / "source_data"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{figure}.xlsx"
+    sheets = build(figure)
+    contents = pd.DataFrame([{"Sheet": name, "Rows": len(table), "Columns": ", ".join(map(str, table.columns))}
+                             for name, table in sheets.items()])
+    out = FINAL_DIR / "source_data" / f"{figure}.xlsx"
+    out.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
-        for sheet, table in BUILDERS[figure]().items():
-            table.to_excel(writer, sheet_name=sheet, index=False)
-            print(f"{sheet}: {len(table)} rows, columns {list(table.columns)}")
+        contents.to_excel(writer, sheet_name="Contents", index=False)
+        for name, table in sheets.items():
+            table.to_excel(writer, sheet_name=name, index=False)
+            sheet = writer.sheets[name]
+            for i, column in enumerate(table.columns, start=1):
+                sheet.column_dimensions[get_column_letter(i)].width = min(max(12, len(str(column)) + 2), 45)
+        writer.sheets["Contents"].column_dimensions["A"].width = 22
+        writer.sheets["Contents"].column_dimensions["C"].width = 120
+    for row in contents.itertuples():
+        print(f"{row.Sheet}: {row.Rows} rows")
     print(f"Wrote {out}")
 
 

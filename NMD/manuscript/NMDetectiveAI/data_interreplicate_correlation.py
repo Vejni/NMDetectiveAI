@@ -245,6 +245,7 @@ def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
          "NMDeff, somatic TCGA", "NMDeff, GTEx", 1),
     ]
     limits = (-5, 5)
+    sheets, printed = {}, []
     for index, (ax, (data, xcol, ycol, xlabel, ylabel, n_rep)) in enumerate(zip(axes, panels)):
         for group in ['NMD evading (any rule)', 'NMD triggering (no rule)']:
             group_data = data[data['nmd_group'] == group]
@@ -255,6 +256,11 @@ def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
         n = len(data) // n_rep
         ax.text(0.04, 0.97, f"ρ = {rho:.3f}\nn = {n} PTCs", transform=ax.transAxes, va="top", ha="left",
                 fontsize=figstyle.SMALL_PT)
+        letter = "def"[index]
+        sheets[f"1{letter}"] = data[[xcol, ycol, "nmd_group"]].rename(
+            columns={xcol: xlabel, ycol: ylabel, "nmd_group": "NMD group (density colour)"})
+        printed.append({"Panel": letter, "Spearman ρ": rho, "n PTCs": n,
+                        "Points used": len(data), "Note": f"{n_rep} random splits pooled" if n_rep > 1 else ""})
         ax.set_xlim(limits)
         ax.set_ylim(limits)
         ax.set_xticks([-4, -2, 0, 2, 4])
@@ -266,6 +272,8 @@ def plot_from_tables(splits_df: pd.DataFrame, germline_merged: pd.DataFrame,
     handles = [mpatches.Patch(color=GROUP_COLORS[g], alpha=0.6, label=g)
                for g in ['NMD evading (any rule)', 'NMD triggering (no rule)']]
     fig.legend(handles=handles, loc="outside lower center", ncol=2, handlelength=1.0)
+    sheets["1d-f statistics"] = pd.DataFrame(printed)
+    figstyle.attach_data(fig, sheets)
     return fig
 
 
