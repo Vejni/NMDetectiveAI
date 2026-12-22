@@ -1,0 +1,17 @@
+# Extended Data Fig. 8 layout (mm, top-left origin).
+figure: FigE8
+width_mm: 180
+height_mm: 156
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - {name: key, x: 0, y: 0, w: 180, h: 4, letters: []}
+  - {name: a, x: 0, y: 4, w: 60, h: 50, letters: [[a, 0, 0]]}
+  - {name: b, x: 60, y: 4, w: 60, h: 50, letters: [[b, 0, 0]]}
+  - {name: c, x: 120, y: 4, w: 60, h: 50, letters: [[c, 0, 0]]}
+  - {name: d, x: 0, y: 55, w: 60, h: 50, letters: [[d, 0, 0]]}
+  - {name: e, x: 60, y: 55, w: 60, h: 50, letters: [[e, 0, 0]]}
+  - {name: f, x: 120, y: 55, w: 60, h: 50, letters: [[f, 0, 0]]}
+  - {name: g, x: 0, y: 106, w: 60, h: 50, letters: [[g, 0, 0]]}
+  - {name: h, x: 60, y: 106, w: 60, h: 50, letters: [[h, 0, 0]]}
+  - {name: i, x: 120, y: 106, w: 60, h: 50, letters: [[i, 0, 0]]}

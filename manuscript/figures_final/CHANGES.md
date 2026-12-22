@@ -140,3 +140,12 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - g: n per codon (33–408), with total variants and genes (editor: exact n). Medians in black; the default orange was hard to see.
 - h: tick labels give the reference nucleotide ("+1 A"). The colour bar is labelled as a coefficient.
 - Text: ED 7 legend rewritten in the new panel order, with h added. The colour sentence is corrected: red is a higher RNA level; the submitted text said "(more NMD)". Error bars, box plots and n are defined.
+
+### Extended Data Fig. 8
+- Rebuilt at 180 × 156 mm in Arial 5.5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE8.xlsx`). Plot titles removed; one shared key. "NMDetectiveAI" corrected to "NMDetective-AI". Plotted values unchanged.
+- a: leaf counts printed as integers (were "n=2,619.0"). "yes" and "no" branches are drawn explicitly. Rules are written out ("Distance to last exon junction ≤ 100 nt?"; was "Final-EJC distance").
+- b: ρ and R² are now side by side. They were stacked in one bar, so the two metrics overlapped on one axis. n PTCs per dataset added.
+- c, d: n per group in the tick labels (editor: exact n for 8c–d). NMDetective-B long-exon values are marked "constant": B predicts one value per library, so ρ and shape R² are recorded as 0.
+- e, f: GTEx is orange in e–i; in e and f it was green, the same as the B+ fit. The training points are visible, and the branch n per dataset is printed.
+- g: the fitted surface and training PTCs are now vector (no bitmap). The surface grid is 80 × 80 instead of 160 × 160, to keep the file small.
+- Text: ED 8 legend. Defines bins, samples, n and box plots.
