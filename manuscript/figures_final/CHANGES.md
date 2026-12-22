@@ -53,10 +53,8 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Text: Results, start-proximal paragraph: add the figure citation to "76 of 96 genes, median R² = 0.71" (matches the 4g fits; Ignasi's comment).
 
 ## Figure 5
-- Hexamer panel (submitted 5h) moved to Extended Data Fig. 7, and the PTC-position panel relabelled 5i -> 5h. The Results and legend already cite the position panel as "Fig. 5h". In ED Fig. 7 it is added as 7h, so that the existing panels keep their letters (the Results cite SpliceAI, 7g, before 7a-c, so the ED 7 panels were already cited out of order). To do when Extended Data Fig. 7 is rebuilt.
-- Text: main-text Fig. 5 citations relettered to the figure as built (c-d Kozak, e qPCR, f western, g upstream codon, h position); the Results local-context sentence cites "Extended Data Fig. 7f,h" for downstream sequence.
-- Text: Supplementary Notes: restore the hexamer paragraph (tracked-deleted, "Motivated by these observations ... CUA ranked first, first, and fourth ...") with "Fig. 5h" -> "Extended Data Fig. 7h".
-- Text: Extended Data Fig. 7 legend: add (h) for the hexamer panel (from the submitted Fig. 5 legend's (h) sentence).
+- Hexamer panel (submitted 5h) moved to Extended Data Fig. 7h, and the PTC-position panel relabelled 5i -> 5h. The Results and legend already cite the position panel as "Fig. 5h".
+- Text: main-text Fig. 5 citations relettered to the figure as built (c-d Kozak, e qPCR, f western, g upstream codon, h position).
 - 5b-e: P values written as "1.5 × 10⁻¹⁹" instead of "1.5e-19", and n printed in each panel (5b per group, 5c 463, 5d 83, 5e 21). To keep the exponents at the 5 pt minimum, superscripts are drawn at 0.85 instead of 0.7 of the text size (`figstyle.py`).
 - 5e: r, P and the fit line computed on the 21 plotted variants: r = 0.83, P = 2.9 × 10⁻⁶. The submitted r = 0.82 also included the wild type, which is not plotted.
 - 5f: Western blot rebuilt from the uncropped scans (`manuscript/Westerns/`) at native resolution (≥300 ppi), with lane, replicate and 46/42 kDa marker labels as vector text (author checklist: replicates, loading control, MW markers). The uncropped blots, with crop boxes and markers, are in `source_data/Fig5f_uncropped_blots.pdf` (author checklist).
@@ -70,3 +68,6 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 ## Extended Data
 - Extended Data Figs 8-10 renumbered to follow their first citation in the Results (author checklist: ED Fig. 10 was cited before 8 and 9): NMDetective-B+ 10 -> 8, gnomAD score distributions/sensitivity 8 -> 9, inheritance/ClinGen 9 -> 10. Repository scripts (`supplementary/extended/extended_data_e8-e10.py`) and outputs (`manuscript/extended/FigE8-10`, source data) renamed to match.
 - Text: main text, Methods, Supplementary Notes and legends: Extended Data Fig. 10 -> 8, 8 -> 9, 9 -> 10.
+- Extended Data Fig. 7 reordered to its main-text citation order (every panel must be cited, in order; SpliceAI was cited first but was 7g): a SpliceAI (was g), b-d genome-wide clusters (was a-c), e-f reinitiation DMS (was d-e), g downstream codon (was f), h hexamers (new, from submitted Fig. 5h, values from the submitted Source Data). `extended_data_e7.py` redraws it; the SpliceAI key, which was drawn empty, now shows acceptor/donor.
+- Text: main-text ED 7 citations: SpliceAI 7g -> 7a; clusters 7a–c -> 7b–d; reinitiation 7d–e -> 7e–f; local context "7d,e" -> "7e,f"; downstream sequence "7f" -> "7g–h" (adds the first citation of the hexamer panel). Supplementary Notes and ED 7 legend relettered the same way, with (h) added for the hexamers.
+- Text: Results, 4PL paragraph: "(Fig. 2g, Extended Data Fig. 5e–h)" -> "5c–h". ED 5c-d (BRCA2 and TP53 penultimate-exon predictions) were not cited anywhere in the main text (every panel must be cited, in order).

@@ -73,7 +73,7 @@ def _make_pivot(df: pd.DataFrame, hexamer: int) -> pd.DataFrame:
 
 # ── Plotting ──────────────────────────────────────────────────────────────────
 
-def plot_hexamers(data: pd.DataFrame):
+def plot_hexamers(data: pd.DataFrame, container=None, title: str | None = None):
     """Faceted heatmap of hexamer regression coefficients.
 
     Each facet corresponds to one hexamer (1–3). Tiles are coloured by the
@@ -82,21 +82,26 @@ def plot_hexamers(data: pd.DataFrame):
 
     Args:
         data: DataFrame with columns hexamer, mutation, position_after_TGA, coeff.
+        container: Figure or SubFigure to draw into (Extended Data Fig. 7h); a new
+            figure is made when None.
+        title: Title for the facet row; defaults to the standalone title.
 
     Returns:
-        matplotlib Figure.
+        matplotlib Figure (or the container).
     """
     hexamers = sorted(data["hexamer"].unique())
     n = len(hexamers)
 
-    fig, axes = plt.subplots(1, n, figsize=FIGURE_SIZE)
-    fig.subplots_adjust(top=0.78)
-    fig.suptitle(
-        "Hexamer context effects on RNA levels",
-        fontsize=FONT_SIZE,
-        fontweight="bold",
-        y=0.98,
-    )
+    if container is None:
+        fig = plt.figure(figsize=FIGURE_SIZE)
+        fig.subplots_adjust(top=0.78)
+        title_kw = dict(fontsize=FONT_SIZE, fontweight="bold", y=0.98)
+    else:
+        fig = container
+        fig.subplots_adjust(top=0.80, bottom=0.18, left=0.08, right=0.88, wspace=0.25)
+        title_kw = dict(fontsize=13, fontweight="bold", x=0.02, ha="left", y=0.99)
+    axes = fig.subplots(1, n)
+    fig.suptitle(title or "Hexamer context effects on RNA levels", **title_kw)
     if n == 1:
         axes = [axes]
 
