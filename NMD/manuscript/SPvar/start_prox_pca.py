@@ -13,6 +13,7 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "start_prox_pca"
@@ -47,79 +48,53 @@ def _load_explained_variance() -> tuple[float, float]:
     return tuple(variance_ratio)
 
 
+# Colours of the extreme genes match their curves in Fig. 4b
+EXTREME_COLORS = {"EPHA5": "#4daf4a", "STK11": "#ff7f00", "NSD1": "#a65628", "ZFHX3": "#f781bf"}
+
+
 def plot_pca(pca_df: pd.DataFrame, explained_variance: tuple[float, float]):
-    """Plot PC1 vs PC2 with highlighted and extreme genes."""
-    sns.set_style("whitegrid")
-    fig, ax = plt.subplots(figsize=(12, 4))
+    """Fig. 4c: PC1 and PC2 of the LOESS-interpolated DMS profiles of 96 genes; TP53 and
+    MTOR (circles) and the genes at the PC1/PC2 extremes (diamonds) are labelled."""
+    from matplotlib.lines import Line2D
 
+    fig, ax = figstyle.figure("Fig4", "c")
     highlight_mask = pca_df.index.isin(HIGHLIGHT_GENES)
+    ax.scatter(pca_df.loc[~highlight_mask, "PC1"], pca_df.loc[~highlight_mask, "PC2"],
+               c="lightgray", s=6, alpha=0.8, linewidths=0, zorder=2)
 
-    # Other genes
-    ax.scatter(
-        pca_df.loc[~highlight_mask, "PC1"],
-        pca_df.loc[~highlight_mask, "PC2"],
-        c="lightgray", s=50, alpha=0.6, label="Other genes",
-    )
+    labelled = []
+    for gene, color in zip(HIGHLIGHT_GENES, GENE_COLORS):
+        labelled.append((gene, color, "o", "selected gene"))
+    extremes = {"PC1 max": pca_df["PC1"].idxmax(), "PC1 min": pca_df["PC1"].idxmin(),
+                "PC2 max": pca_df["PC2"].idxmax(), "PC2 min": pca_df["PC2"].idxmin()}
+    for kind, gene in extremes.items():
+        if gene not in HIGHLIGHT_GENES:
+            labelled.append((gene, EXTREME_COLORS.get(gene, "black"), "D", kind))
 
-    # Highlighted genes
-    for i, gene in enumerate(HIGHLIGHT_GENES):
-        if gene in pca_df.index:
-            ax.scatter(
-                pca_df.loc[gene, "PC1"],
-                pca_df.loc[gene, "PC2"],
-                c=GENE_COLORS[i], s=150, marker="o",
-                edgecolors="black", linewidths=1.5, zorder=10,
-            )
-            ax.annotate(
-                gene,
-                (pca_df.loc[gene, "PC1"], pca_df.loc[gene, "PC2"]),
-                xytext=(5, 5), textcoords="offset points",
-                fontsize=12, fontweight="bold",
-            )
-        else:
-            logger.warning(f"Gene {gene} not found in PCA results")
+    for gene, color, marker, _ in labelled:
+        x, y = pca_df.loc[gene, "PC1"], pca_df.loc[gene, "PC2"]
+        ax.scatter(x, y, c=color, s=16 if marker == "o" else 13, marker=marker,
+                   edgecolors="black", linewidths=0.4, zorder=10)
+        ax.annotate(gene, (x, y), xytext=(3, 2), textcoords="offset points",
+                    fontsize=figstyle.SMALL_PT, fontweight="bold", zorder=11)
 
-    # Extreme genes on each axis
-    extremes = {
-        "PC1_max": pca_df["PC1"].idxmax(),
-        "PC1_min": pca_df["PC1"].idxmin(),
-        "PC2_max": pca_df["PC2"].idxmax(),
-        "PC2_min": pca_df["PC2"].idxmin(),
-    }
-    extra_colors = ["#4daf4a", "#ff7f00", "#a65628", "#f781bf"]
-    for i, (_, gene) in enumerate(extremes.items()):
-        if gene not in HIGHLIGHT_GENES and gene in pca_df.index:
-            ax.scatter(
-                pca_df.loc[gene, "PC1"],
-                pca_df.loc[gene, "PC2"],
-                c=extra_colors[i], s=150, marker="D",
-                edgecolors="black", linewidths=1.5, zorder=10,
-            )
-            ax.annotate(
-                gene,
-                (pca_df.loc[gene, "PC1"], pca_df.loc[gene, "PC2"]),
-                xytext=(5, 5), textcoords="offset points",
-                fontsize=12, fontweight="bold",
-            )
-
-    ax.set_xlabel(
-        f"PC1 ({explained_variance[0] * 100:.1f}% variance explained)",
-        fontsize=14,
-        fontweight="bold",
-    )
-    ax.set_ylabel(
-        f"PC2 ({explained_variance[1] * 100:.1f}% variance explained)",
-        fontsize=14,
-        fontweight="bold",
-    )
-    ax.set_title(
-        "PCA of 5' NMD evasion patterns from DMS experiment data",
-        fontsize=20,
-        fontweight="bold",
-    )
-    ax.legend(["Other genes"], fontsize=11, frameon=True, loc="best")
+    ax.set_xlabel(f"PC1 ({explained_variance[0] * 100:.1f}% variance)")
+    ax.set_ylabel(f"PC2 ({explained_variance[1] * 100:.1f}% variance)")
     ax.grid(True, alpha=0.3)
-    plt.tight_layout()
+    ax.margins(x=0.08, y=0.12)
+    ax.legend(handles=[
+        Line2D([], [], marker="o", linestyle="none", markersize=2.5, markerfacecolor="lightgray",
+               markeredgewidth=0, label="Other genes"),
+        Line2D([], [], marker="D", linestyle="none", markersize=2.5, markerfacecolor="white",
+               markeredgecolor="black", markeredgewidth=0.4, label="PC1/PC2 extreme"),
+    ], loc="lower right", frameon=True, facecolor="white", edgecolor="none", framealpha=0.85)
+
+    table = pca_df[["PC1", "PC2"]].reset_index()
+    table.columns = ["gene", "PC1", "PC2"]
+    kinds = {gene: kind for gene, _, _, kind in labelled}
+    table["annotation"] = table["gene"].map(kinds).fillna("")
+    variance = pd.DataFrame({"component": ["PC1", "PC2"], "variance explained": list(explained_variance)})
+    figstyle.attach_data(fig, {"4c": table, "4c variance explained": variance})
     return fig
 
 
@@ -128,12 +103,12 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate start-proximal PCA figure.
+    """Generate Fig. 4c.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, load it instead of recomputing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
@@ -141,26 +116,19 @@ def main(
         figure_number=figure_number,
     )
 
-    # Load or recompute
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         pca_df = pd.read_csv(paths.source_data, index_col="gene")
     else:
         pca_df = _load_pca_data()
-        # Save source data (only what is plotted)
         pca_df.index.name = "gene"
         pca_df.to_csv(paths.source_data)
         logger.info(f"Saved source data to {paths.source_data}")
 
-    # Plot
     explained_variance = _load_explained_variance()
     fig = plot_pca(pca_df, explained_variance)
-    fig.savefig(paths.figure_png, dpi=300)
-    fig.savefig(paths.figure_pdf)
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("PCA analysis complete!")
+    pdf = figstyle.save(fig, "Fig4", "c")
+    logger.success(f"Fig. 4c saved: {pdf}")
 
 
 if __name__ == "__main__":

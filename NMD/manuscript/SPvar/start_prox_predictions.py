@@ -25,6 +25,7 @@ from NMD.config import (
     GENCODE_VERSION,
     VAL_CHRS,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.predict import predict_transcript_ptcs
 from NMD.modeling.models.NMDetectiveA import NMDetectiveA
@@ -69,7 +70,7 @@ USE_DMS_SEQUENCES = False  # If True, use DMS SP sequences for AI predictions; i
 MODEL_AI_COLOR = COLOURS[6]  # '#022778' - dark blue
 MODEL_A_COLOR = COLOURS[0]   # '#fb731d' - orange
 MODEL_B_COLOR = '#ff9e9d'    # Match Fig1c NMDetective-B color
-DMS_COLOR = COLOURS[1]       # '#ff9e9d' - pink/red
+DMS_COLOR = COLOURS[1]       # '#fcbb01' - DMS yellow
 DMS_SMOOTH_COLOR = COLOURS[3]  # '#ffdfcb' - light pink
 
 
@@ -433,132 +434,71 @@ def process_data(source_data_path=None, regenerate=True):
 # ============================================================================
 
 def plot_from_table(df):
-    """
-    Create plots from processed data table.
-    
-    Args:
-        df: DataFrame with predictions and DMS observations
-    """
-    logger.info("Creating plots...")
-    
-    # Create figure with subplots (one per gene)
-    n_genes = len(GENE_NAMES)
-    fig, axes = plt.subplots(n_genes, 1, figsize=FIGURE_SIZE, sharex=True)
-    
-    # If only one gene, axes is not an array
-    if n_genes == 1:
-        axes = [axes]
-    
-    for idx, gene_name in enumerate(GENE_NAMES):
-        ax = axes[idx]
-        
-        # Filter data for this gene
+    """Fig. 4e: NMDetective-AI and NMDetective-B (refit) predictions at every PTC position in
+    the first 250 nt of the MTOR and TP53 CDS, with DMS observations and their LOESS fit."""
+    from matplotlib.lines import Line2D
+
+    fig, axes = figstyle.figure("Fig4", "e", nrows=len(GENE_NAMES), ncols=1, sharex=True)
+    pred_rows, dms_rows, loess_rows, stat_rows = [], [], [], []
+    for ax, gene_name in zip(axes, GENE_NAMES):
         gene_data = df[df['gene'] == gene_name]
-        
-        # Get predictions
-        pred_data = gene_data[gene_data['data_type'] == 'prediction'].copy()
-        pred_data = pred_data.sort_values('ptc_position_cds')
-        
-        # Filter to start proximal region
+        pred_data = gene_data[gene_data['data_type'] == 'prediction'].sort_values('ptc_position_cds')
         pred_data = pred_data[pred_data['ptc_position_cds'] <= MAX_PTC_POSITION]
-        
-        # Get DMS observations
         dms_data = gene_data[gene_data['data_type'] == 'dms'].dropna(subset=['dms_value'])
-        dms_data = dms_data[dms_data['ptc_position_cds'] <= MAX_PTC_POSITION]
-        dms_data = dms_data.sort_values('ptc_position_cds')
-        
-        # Compare point-level ranking with raw DMS and shape with the DMS LOESS curve.
-        spearman_ai, spearman_a, spearman_b = None, None, None
-        shape_r2_ai, shape_r2_a, shape_r2_b = None, None, None
-        
-        if len(pred_data) > 0 and len(dms_data) > 0:
-            dms_positions = dms_data['ptc_position_cds'].values
-            dms_vals = dms_data['dms_value'].values
-            dms_loess = lowess(dms_vals, dms_positions, frac=LOESS_FRAC)
-            dms_loess_at_positions = np.interp(
-                dms_positions, dms_loess[:, 0], dms_loess[:, 1],
-            )
-            pred_positions = pred_data['ptc_position_cds'].values
+        dms_data = dms_data[dms_data['ptc_position_cds'] <= MAX_PTC_POSITION].sort_values('ptc_position_cds')
 
-            ai_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_ai'].values)
-            a_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_a'].values)
-            b_interp = np.interp(dms_positions, pred_positions, pred_data['prediction_b'].values)
+        dms_positions = dms_data['ptc_position_cds'].to_numpy()
+        dms_values = dms_data['dms_value'].to_numpy()
+        dms_loess = lowess(dms_values, dms_positions, frac=LOESS_FRAC)
+        dms_loess_at_positions = np.interp(dms_positions, dms_loess[:, 0], dms_loess[:, 1])
+        positions = pred_data['ptc_position_cds'].to_numpy()
 
-            spearman_ai, _ = spearmanr(ai_interp, dms_vals)
-            spearman_a, _ = spearmanr(a_interp, dms_vals)
-            spearman_b, _ = spearmanr(b_interp, dms_vals)
-            shape_r2_ai = pearsonr(ai_interp, dms_loess_at_positions).statistic ** 2
-            shape_r2_a = pearsonr(a_interp, dms_loess_at_positions).statistic ** 2
-            shape_r2_b = pearsonr(b_interp, dms_loess_at_positions).statistic ** 2
-        
-        # Plot predictions (no smoothing)
-        if len(pred_data) > 0:
-            positions = pred_data['ptc_position_cds'].values
-            
-            # Create legend labels with Spearman R if available
-            label_ai = 'NMDetective-AI'
-            label_b = 'NMDetective-B (refit)'
-            
-            if spearman_ai is not None:
-                label_ai += f' (ρ={spearman_ai:.2f}, shape r²={shape_r2_ai:.2f})'
-                label_b += f' (ρ={spearman_b:.2f}, shape r²={shape_r2_b:.2f})'
-            
-            # Plot NMDetective-AI predictions
-            ax.plot(positions, pred_data['prediction_ai'].values, 
-                   color=MODEL_AI_COLOR, linewidth=2.5, 
-                   label=label_ai, zorder=3)
-            
-            # Plot NMDetective-B predictions
-            ax.plot(positions, pred_data['prediction_b'].values, 
-                   color=MODEL_B_COLOR, linewidth=2.5, linestyle=':',
-                   label=label_b, zorder=2)
-        
-        # Plot DMS observations with LOESS smoothing
-        if len(dms_data) > 0:
-            dms_positions = dms_data['ptc_position_cds'].values
-            dms_values = dms_data['dms_value'].values
-            
-            # Only add labels for the first subplot to avoid repetition
-            dms_obs_label = 'DMS observations' if idx == 0 else None
-            dms_loess_label = 'DMS (LOESS)' if idx == 0 else None
-            
-            # Plot raw DMS observations
-            ax.scatter(dms_positions, dms_values,
-                      color=DMS_COLOR, alpha=0.4, s=30,
-                      label=dms_obs_label, zorder=1)
-            
-            # Plot LOESS smoothed DMS trend
-            if len(dms_values) > 10:
-                dms_loess = lowess(dms_values, dms_positions, frac=LOESS_FRAC)
-                ax.plot(dms_loess[:, 0], dms_loess[:, 1],
-                       color=DMS_COLOR, linewidth=2.5,
-                       label=dms_loess_label, zorder=1)
-        
-        # Customize subplot
-        ax.set_ylabel('NMD efficiency', fontsize=18, fontweight='bold')
-        ax.legend(fontsize=13, loc='upper left', framealpha=0.9)
+        text_lines = []
+        for column, name in (('prediction_ai', 'NMDetective-AI'), ('prediction_b', 'NMDetective-B (refit)')):
+            at_dms = np.interp(dms_positions, positions, pred_data[column].to_numpy())
+            rho = spearmanr(at_dms, dms_values)[0]
+            shape_r2 = pearsonr(at_dms, dms_loess_at_positions).statistic ** 2
+            text_lines.append(f'{name}: \u03c1 = {rho:.2f}, shape r\u00b2 = {shape_r2:.2f}')
+            stat_rows.append({'gene': gene_name, 'model': name, 'n DMS PTCs': len(dms_data),
+                              'Spearman rho vs DMS': rho, 'shape r2 vs DMS LOESS': shape_r2})
+
+        ax.scatter(dms_positions, dms_values, color=DMS_COLOR, alpha=0.45, s=3, linewidths=0, zorder=1)
+        ax.plot(dms_loess[:, 0], dms_loess[:, 1], color=DMS_COLOR, linewidth=1.0, zorder=1)
+        ax.plot(positions, pred_data['prediction_b'], color=MODEL_B_COLOR, linewidth=1.0,
+                linestyle=':', zorder=2)
+        ax.plot(positions, pred_data['prediction_ai'], color=MODEL_AI_COLOR, linewidth=1.0, zorder=3)
+
+        ax.text(0.01, 0.97, gene_name, transform=ax.transAxes, ha='left', va='top',
+                fontsize=figstyle.BASE_PT, fontweight='bold', fontstyle='italic')
+        ax.text(0.99, 0.03, '\n'.join(text_lines), transform=ax.transAxes, ha='right', va='bottom',
+                fontsize=5, bbox=dict(boxstyle='round,pad=0.25', facecolor='white', edgecolor='none', alpha=0.85))
+        ax.set_ylabel('NMD efficiency')
         ax.grid(True, alpha=0.3)
-        ax.tick_params(labelsize=14)
-        
-        # Add gene name as text in top center
-        ax.text(0.5, 0.98, gene_name, 
-               transform=ax.transAxes,
-               fontsize=18, fontweight='bold',
-               verticalalignment='top',
-               horizontalalignment='center',
-               bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
-    
-    # Set x-label only on bottom subplot
-    axes[-1].set_xlabel('PTC Position (nt)', fontsize=18, fontweight='bold')
-    fig.suptitle(
-        'Predicted NMD efficiency of start proximal PTCs',
-        fontsize=20,
-        fontweight='bold',
-        y=0.93,
-    )
-    
-    plt.tight_layout(rect=(0, 0, 1, 0.93))
-    
+
+        pred_rows.append(pd.DataFrame({'gene': gene_name, 'PTC position in CDS (nt)': positions,
+                                       'NMDetective-AI': pred_data['prediction_ai'].to_numpy(),
+                                       'NMDetective-B (refit)': pred_data['prediction_b'].to_numpy()}))
+        dms_rows.append(pd.DataFrame({'gene': gene_name, 'PTC position in CDS (nt)': dms_positions,
+                                      'DMS NMD efficiency': dms_values}))
+        loess_rows.append(pd.DataFrame({'gene': gene_name, 'PTC position in CDS (nt)': dms_loess[:, 0],
+                                        'DMS LOESS': dms_loess[:, 1]}))
+
+    axes[-1].set_xlabel('PTC position in CDS (nt)')
+    handles = [
+        Line2D([], [], color=MODEL_AI_COLOR, linewidth=1.0, label='NMDetective-AI'),
+        Line2D([], [], color=MODEL_B_COLOR, linewidth=1.0, linestyle=':', label='NMDetective-B (refit)'),
+        Line2D([], [], color=DMS_COLOR, marker='o', linestyle='none', markersize=2.2,
+               markeredgewidth=0, alpha=0.6, label='DMS observations'),
+        Line2D([], [], color=DMS_COLOR, linewidth=1.0, label='DMS LOESS'),
+    ]
+    fig.legend(handles=handles, loc='outside upper center', ncol=2, columnspacing=1.0)
+
+    figstyle.attach_data(fig, {
+        '4e predictions': pd.concat(pred_rows, ignore_index=True),
+        '4e DMS': pd.concat(dms_rows, ignore_index=True),
+        '4e DMS LOESS': pd.concat(loess_rows, ignore_index=True),
+        '4e statistics': pd.DataFrame(stat_rows),
+    })
     return fig
 
 
@@ -566,7 +506,7 @@ def plot_from_table(df):
 # MAIN FUNCTION
 # ============================================================================
 
-def main(figure_label=None, figure_number=None, regenerate=True):
+def main(figure_label=None, figure_number=None, regenerate=False):
     """Main execution function."""
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
     paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
@@ -576,15 +516,9 @@ def main(figure_label=None, figure_number=None, regenerate=True):
     # Process data (or load if already exists)
     df = process_data(source_data_path=paths.source_data, regenerate=regenerate)
     
-    # Create and save figure
-    logger.info("Generating figure...")
     fig = plot_from_table(df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    logger.info(f"Figure PDF saved to {paths.figure_pdf}")
-    plt.close(fig)
-    
+    pdf = figstyle.save(fig, "Fig4", "e")
+    logger.info(f"Fig. 4e saved: {pdf}")
     logger.success("\nPlotting complete!")
 
 

@@ -6,6 +6,7 @@ import pandas as pd
 from loguru import logger
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.manuscript.SPvar.start_prox_clustering import CLUSTER_COLORS
 
@@ -46,48 +47,32 @@ def _load_data() -> pd.DataFrame:
 
 
 def plot_cluster_profiles(profiles_df: pd.DataFrame):
-    """Plot cluster medians and interquartile ranges."""
+    """Fig. 4h: median (line) and interquartile range (band) of the LOESS-interpolated DMS
+    profiles of the genes in each cluster."""
     positions = np.arange(1, 84)
-    fig, ax = plt.subplots(figsize=(5.2, 4))
-
-    for cluster, color in zip(
-        sorted(profiles_df["cluster"].unique()), CLUSTER_COLORS,
-    ):
-        cluster_profiles = profiles_df.loc[
-            profiles_df["cluster"] == cluster, PROFILE_COLS
-        ]
-        median_profile = cluster_profiles.median(axis=0).to_numpy()
-        lower_profile = cluster_profiles.quantile(0.25).to_numpy()
-        upper_profile = cluster_profiles.quantile(0.75).to_numpy()
-        label = f"{CLUSTER_LABELS[cluster]} (n={len(cluster_profiles)})"
-        ax.plot(
-            positions, median_profile, color=color, linewidth=2.5, label=label,
-        )
-        ax.fill_between(
-            positions,
-            lower_profile,
-            upper_profile,
-            color=color,
-            alpha=0.16,
-            linewidth=0,
-        )
-
-    ax.axhline(0, color="black", linewidth=0.8, alpha=0.5)
-    ax.set_xlabel(
-        "PTC position from CDS start (codon)", fontsize=12, fontweight="bold",
-    )
-    ax.set_ylabel("NMD efficiency", fontsize=12, fontweight="bold")
+    fig, ax = figstyle.figure("Fig4", "h")
+    rows, n_rows = [], []
+    for cluster, color in zip(sorted(profiles_df["cluster"].unique()), CLUSTER_COLORS):
+        cluster_profiles = profiles_df.loc[profiles_df["cluster"] == cluster, PROFILE_COLS]
+        median = cluster_profiles.median(axis=0).to_numpy()
+        lower = cluster_profiles.quantile(0.25).to_numpy()
+        upper = cluster_profiles.quantile(0.75).to_numpy()
+        ax.plot(positions, median, color=color, linewidth=1.0,
+                label=f"{CLUSTER_LABELS[cluster]} (n = {len(cluster_profiles)})")
+        ax.fill_between(positions, lower, upper, color=color, alpha=0.16, linewidth=0)
+        rows.append(pd.DataFrame({"cluster": cluster, "cluster name": CLUSTER_LABELS[cluster],
+                                  "PTC position (codon)": positions, "median": median,
+                                  "25th percentile": lower, "75th percentile": upper}))
+    ax.axhline(0, color="black", linewidth=0.5, alpha=0.5)
+    ax.set_xlabel("PTC position from CDS start (codon)")
+    ax.set_ylabel("NMD efficiency")
     ax.set_xlim(1, 83)
-    ax.tick_params(axis="both", labelsize=10)
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.set_title(
-        "Start-proximal NMD-evasion profiles by cluster",
-        fontsize=14,
-        fontweight="bold",
-        pad=8,
-    )
-    ax.legend(frameon=True, fontsize=9, loc="lower right")
-    fig.tight_layout()
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="none", framealpha=0.85)
+
+    inputs = profiles_df[["gene", "cluster"] + PROFILE_COLS].rename(
+        columns={c: f"codon {c.split('_')[1]}" for c in PROFILE_COLS})
+    figstyle.attach_data(fig, {"4h": pd.concat(rows, ignore_index=True), "4h gene profiles": inputs})
     return fig
 
 
@@ -96,26 +81,20 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate cluster-level start-proximal response profiles."""
-    paths = get_paths(
-        SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number,
-    )
+    """Generate Fig. 4h (the source data file is only written when regenerate is True)."""
+    paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
 
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         profiles_df = pd.read_csv(paths.source_data)
     else:
         profiles_df = _load_data()
-        profiles_df[["gene", "cluster"] + PROFILE_COLS].to_csv(
-            paths.source_data, index=False,
-        )
+        profiles_df[["gene", "cluster"] + PROFILE_COLS].to_csv(paths.source_data, index=False)
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_cluster_profiles(profiles_df)
-    fig.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Saved figure to {paths.figure_png}")
-    plt.close(fig)
+    pdf = figstyle.save(fig, "Fig4", "h")
+    logger.success(f"Fig. 4h saved: {pdf}")
 
 
 if __name__ == "__main__":

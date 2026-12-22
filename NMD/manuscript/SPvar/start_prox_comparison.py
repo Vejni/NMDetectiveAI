@@ -25,6 +25,7 @@ from NMD.config import (
     VAL_CHRS,
     MODELS_DIR,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.modeling.models.NMDetectiveA import NMDetectiveA
 from NMD.modeling.models.NMDetectiveB import NMDetectiveB
@@ -678,63 +679,50 @@ def process_data(source_data_path=None, regenerate=True):
 # ============================================================================
 
 def plot_from_table(df):
-    """
-    Create boxplot comparing model performance.
-
-    Args:
-        df: DataFrame with evaluation results
-    """
-    logger.info("Creating boxplot...")
+    """Fig. 4f: per-gene Spearman correlation between predictions and DMS observations for
+    96 genes. Boxes: median and quartiles; whiskers: furthest point within 1.5 x IQR of the
+    box; open circles: genes beyond the whiskers; diamond: mean. Logistic fits evaluated by
+    10-fold gene-level cross-validation."""
+    from matplotlib.lines import Line2D
 
     models = ['NMDetective-AI', 'NMDetective-B', 'Global logistic']
     display_names = ['NMDetective-AI', 'NMDetective-B (refit)', 'Global logistic']
-    colors = [MODEL_AI_COLOR, MODEL_B_COLOR, DMS_SIGMOID_COLOR]
-    ylabel = {
-        'r2': 'R²',
-        'rse': 'Relative Squared Error',
-        'spearman': 'Spearman ρ',
-        'pearson': 'Pearson r',
-    }.get(METRIC_TO_PLOT, METRIC_TO_PLOT.upper())
-
+    colors = [figstyle.AI_COLOR, figstyle.B_COLOR, figstyle.DMS_COLOR]
     data_for_plot = [df[model].dropna().values for model in models]
 
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    bp = ax.boxplot(data_for_plot, labels=display_names, patch_artist=True,
+    fig, ax = figstyle.figure("Fig4", "f")
+    bp = ax.boxplot(data_for_plot, positions=[1, 2, 3], widths=0.5, patch_artist=True,
                     showmeans=True, meanline=False,
-                    meanprops=dict(marker='D', markerfacecolor='red',
-                                  markeredgecolor='red', markersize=6))
-
+                    medianprops=dict(color='black', linewidth=0.8),
+                    whiskerprops=dict(linewidth=0.5), capprops=dict(linewidth=0.5),
+                    boxprops=dict(linewidth=0.5),
+                    flierprops=dict(marker='o', markersize=2, markerfacecolor='none',
+                                    markeredgewidth=0.4, markeredgecolor='black'),
+                    meanprops=dict(marker='D', markerfacecolor='red', markeredgecolor='red', markersize=2.5))
     for patch, color in zip(bp['boxes'], colors):
         patch.set_facecolor(color)
         patch.set_alpha(0.6)
-
-    ax.set_ylabel(ylabel, fontsize=18, fontweight='bold')
-    ax.set_xlabel('Model', fontsize=18, fontweight='bold')
-    ax.set_title(
-        'Comparison of NMD efficiency models',
-        fontsize=20,
-        fontweight='bold',
-    )
-    ax.tick_params(axis='x', labelsize=16, rotation=15)
-    ax.tick_params(axis='y', labelsize=16)
+    ax.set_xticks([1, 2, 3], ['NMDetective-AI', 'NMDetective-B\n(refit)', 'Global\nlogistic'])
+    ax.set_xlim(0.5, 5.4)
+    ax.set_ylabel('Spearman \u03c1')
+    ax.set_ylim(-0.25, 1.0)
     ax.grid(True, alpha=0.3, axis='y')
 
-    if METRIC_TO_PLOT in ['r2', 'pearson', 'spearman']:
-        ax.set_ylim(-0.25, 1.0)
-    elif METRIC_TO_PLOT == 'rse':
-        ax.set_ylim(0, 2.0)
+    lines = [f'n = {len(df)} genes']
+    rows = []
+    for model, name, values in zip(models, display_names, data_for_plot):
+        lines.append(f'{name}:\n   mean {values.mean():.3f}, median {np.median(values):.3f}')
+        q1, q3 = np.percentile(values, [25, 75])
+        rows.append({'model': name, 'n genes': len(values), 'mean': values.mean(),
+                     'median': np.median(values), 'Q1': q1, 'Q3': q3})
+    ax.text(0.66, 0.03, '\n'.join(lines), transform=ax.transAxes, ha='left', va='bottom',
+            fontsize=5, linespacing=1.15)
+    ax.legend(handles=[Line2D([], [], marker='D', color='red', linestyle='none', markersize=2.5,
+                              label='Mean')], loc='upper right')
 
-    summary_text = f"n={len(df)} genes\n"
-    for model, display_name in zip(models, display_names):
-        values = df[model].dropna()
-        summary_text += f"{display_name}: μ={values.mean():.3f}, m={values.median():.3f} (n={len(values)})\n"
-
-    ax.text(0.98, 0.02, summary_text.strip(),
-            transform=ax.transAxes, fontsize=14,
-            verticalalignment='bottom', horizontalalignment='right',
-            bbox=dict(boxstyle='round', facecolor='white', alpha=0.8, edgecolor='black', linewidth=1))
-
-    plt.tight_layout()
+    per_gene = df[['gene', 'n_observations'] + models].rename(columns={
+        'n_observations': 'n DMS PTCs', 'NMDetective-B': 'NMDetective-B (refit)'})
+    figstyle.attach_data(fig, {'4f': per_gene, '4f statistics': pd.DataFrame(rows)})
     return fig
 
 
@@ -775,23 +763,9 @@ def main(figure_label=None, figure_number=None, regenerate=False):
     # Process data (or load if already exists)
     df = process_data(source_data_path=paths.source_data, regenerate=regenerate)
     
-    # Compute and save summary statistics
-    logger.info("Computing summary statistics...")
-    summary_df = compute_summary_stats(df)
-    summary_file = TABLES_DIR / "SP" / "dms_model_comparison_summary.csv"
-    summary_file.parent.mkdir(parents=True, exist_ok=True)
-    summary_df.to_csv(summary_file, index=False)
-    logger.info(f"Summary statistics saved to {summary_file}")
-    
-    # Create and save figure
-    logger.info("Generating figure...")
     fig = plot_from_table(df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    logger.info(f"Figure PDF saved to {paths.figure_pdf}")
-    plt.close(fig)
-    
+    pdf = figstyle.save(fig, "Fig4", "f")
+    logger.info(f"Fig. 4f saved: {pdf}")
     logger.success("\nModel comparison complete!")
 
 

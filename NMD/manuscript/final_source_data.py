@@ -78,11 +78,21 @@ def _fig3a_library_counts() -> dict[str, pd.DataFrame]:
     return {"3a": table}
 
 
+def _fig4a_library_counts() -> dict[str, pd.DataFrame]:
+    """Fig. 4a: PTCs and genes in the start-proximal library as sequenced (wild-type rows excluded)."""
+    from NMD.manuscript.PE.dms_schematics import library_counts
+
+    counts = library_counts()
+    return {"4a": pd.DataFrame([{"Library": "Start proximal rule (BRCA1 minigene)",
+                                 "PTCs sequenced": counts["sp_total"], "Genes": counts["sp_genes"]}])}
+
+
 # Panel order per figure: a schematic builder, or the name of a panel's recorded data
 CONTENTS = {
     "Fig1": [lambda: {"1a": _fig1a_dataset_counts()}, "b", "c", "def", "g"],
     "Fig2": [_fig2bc_library_counts, "de", "f", "g"],
     "Fig3": [_fig3a_library_counts, "b", "c", "d", "e", "f", "g"],
+    "Fig4": [_fig4a_library_counts, "b", "c", "d", "e", "f", "g", "h"],
 }
 
 

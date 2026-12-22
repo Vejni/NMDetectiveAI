@@ -39,3 +39,15 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - 3g: y axis now reads "Predicted NMD efficiency", because these are NMDetective-AI curves (same label as 2g). Keys moved into the empty band of each facet (they covered the curves); the facets share the y axis.
 - 3g Source Data: curves rebuilt from the per-exon prediction tables (`reports/tables/LE/`). The submitted workbook stored each curve as printed numpy text, and the 1,449-position IGSF10 curve was cut to its first and last values ("..."). The other 11 curves match the submitted values exactly.
 - Text: Results, long-exon paragraph: "by only 0.02 units in the 3,426-nt exon (Fig. 3c)" should be 0.002 (3c: DMS slope 0.0019 per 100 nt at 3,426 nt; 0.019 is the 2,500-nt slope).
+
+## Figure 4
+- 4a: library counts changed to the sequenced library, as in 2b: 10,538 PTCs across 128 genes (was 10,666 and 122). The gene names and the gene count are enlarged from 3.8 pt to 5.2 pt.
+- 4b: one key above the axes, with n and R² for each gene, instead of a ten-line key over the data. "Average DMS sigmoid" renamed "All DMS genes, logistic fit".
+- 4b Source Data: now includes the 7,701 DMS PTCs behind the all-gene logistic fit, taken from `data/processed/DMS_SP/fitness.csv`; the four plotted genes' values there are identical to the submitted file. Without these rows the curve and its R² = 0.44 could not be reproduced from the submitted file. The 674 TCGA PTCs behind the LOESS fit are also included.
+- 4d: colour bar labelled "Pearson r" added. The heatmap values are Pearson correlations (pandas `.corr`); this is the same as the submitted values.
+- 4e: one shared key; ρ and shape r² printed as text in each gene's plot instead of inside the key.
+- 4f: NMDetective-B (refit) drawn in its paper colour, pink, as in 1c, 2d-e and 4e (it was blue). Global logistic drawn in DMS yellow, like the all-gene DMS fit in 4b. A key for the mean diamond added; "μ/m" spelled out as mean/median.
+- 4f Source Data: only the plotted models, plus the number of DMS PTCs behind each gene's correlation. The submitted file also had NMDetective-A and "Clustered logistic" columns that are not plotted (author checklist).
+- 4g: redrawn as a plain heatmap at full width, so that all 96 gene names are 5 pt (they were about 2 pt); the colour bar is 5 pt.
+- Text: Fig. 4 legend (d) says "Spearman correlations"; the values are Pearson correlations.
+- Text: Results, start-proximal paragraph: add the figure citation to "76 of 96 genes, median R² = 0.71" (matches the 4g fits; Ignasi's comment).

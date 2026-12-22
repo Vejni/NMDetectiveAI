@@ -8,6 +8,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from sklearn.preprocessing import StandardScaler
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "start_prox_clustering"
@@ -46,85 +47,68 @@ def _load_data() -> pd.DataFrame:
     return merged
 
 
+CLUSTER_LABELS = {1: "Strong early evasion", 2: "Moderate early evasion", 3: "Weak or absent early evasion"}
+
+
 def plot_clustered_heatmap(params_df: pd.DataFrame):
-    """Create the legacy parameter heatmap with the new cluster annotation."""
-    scaled_values = StandardScaler().fit_transform(params_df[PARAM_COLS])
-    scaled_df = pd.DataFrame(
-        scaled_values, index=params_df.index, columns=PARAM_COLS,
-    )
+    """Fig. 4g: logistic fit parameters of 96 genes, standardized across genes; genes grouped
+    by DMS profile cluster (colour bar) and ordered within each cluster by Ward linkage."""
+    from scipy.cluster.hierarchy import leaves_list, linkage
+    from matplotlib.colors import ListedColormap
+
+    params_df = params_df.reset_index(drop=True)
+    scaled_df = pd.DataFrame(StandardScaler().fit_transform(params_df[PARAM_COLS]),
+                             index=params_df.index, columns=PARAM_COLS)
     ordered_indices = []
     for cluster in sorted(params_df["cluster"].unique()):
         cluster_indices = params_df.index[params_df["cluster"] == cluster]
         if len(cluster_indices) > 2:
-            from scipy.cluster.hierarchy import leaves_list, linkage
-
             order = leaves_list(linkage(scaled_df.loc[cluster_indices], method="ward"))
             cluster_indices = cluster_indices[order]
         ordered_indices.extend(cluster_indices)
-
     ordered_df = params_df.loc[ordered_indices].reset_index(drop=True)
-    heatmap_data = pd.DataFrame(
-        StandardScaler().fit_transform(ordered_df[PARAM_COLS]).T,
-        index=PARAM_LABELS,
-        columns=ordered_df["gene"].values,
-    )
-    cluster_palette = {
-        cluster: CLUSTER_COLORS[cluster - 1]
-        for cluster in sorted(ordered_df["cluster"].unique())
-    }
-    gene_cluster_colors = pd.Series(
-        ordered_df["cluster"].values, index=ordered_df["gene"].values,
-    ).map(cluster_palette)
-    cmap = LinearSegmentedColormap.from_list(
-        "nmd_efficiency", ["#022778", "white", "#ff9e9d"], N=100,
-    )
+    values = StandardScaler().fit_transform(ordered_df[PARAM_COLS]).T
+    genes = ordered_df["gene"].to_numpy()
+    clusters = ordered_df["cluster"].to_numpy()
 
-    grid = sns.clustermap(
-        heatmap_data,
-        cmap=cmap,
-        center=0,
-        figsize=(20, 4),
-        linewidths=0.5,
-        linecolor="white",
-        yticklabels=True,
-        xticklabels=True,
-        row_cluster=False,
-        col_cluster=False,
-        col_colors=gene_cluster_colors,
-        cbar_pos=(0.11, 0.2, 0.015, 0.6),
-        cbar_kws={"label": "Standardized value"},
-    )
+    fig, (ax_bar, ax) = figstyle.figure("Fig4", "g", nrows=2, ncols=1, sharex=True,
+                                        gridspec_kw={"height_ratios": [1, 6.5]})
+    cmap = LinearSegmentedColormap.from_list("nmd_efficiency", ["#022778", "white", "#ff9e9d"], N=100)
+    limit = np.abs(values).max()
+    mesh = ax.pcolormesh(values, cmap=cmap, vmin=-limit, vmax=limit, edgecolors="white", linewidth=0.2)
+    ax.invert_yaxis()
+    ax.set_yticks(np.arange(len(PARAM_LABELS)) + 0.5, PARAM_LABELS)
+    ax.set_xticks(np.arange(len(genes)) + 0.5, genes, rotation=90, fontsize=5)
+    ax.tick_params(length=0, pad=1)
+    for label in ax.get_xticklabels():
+        if label.get_text() in HIGHLIGHT_GENES:
+            label.set_color(GENE_COLORS[HIGHLIGHT_GENES.index(label.get_text())])
+            label.set_fontweight("bold")
 
-    grid.ax_heatmap.tick_params(axis="y", labelsize=16)
-    grid.ax_heatmap.tick_params(axis="x", labelsize=12, rotation=90)
-    grid.ax_heatmap.set_yticklabels(
-        [label.get_text() for label in grid.ax_heatmap.get_yticklabels()],
-        va="center",
-        rotation=20,
-        fontsize=16,
-    )
-    grid.ax_heatmap.set_title(
-        f"Clusters of start-proximal NMD evasion profiles (n={len(params_df)})",
-        fontsize=18,
-        pad=4,
-        weight="bold",
-        y=1.04,
-    )
+    ax_bar.pcolormesh(clusters[None, :] - 1, cmap=ListedColormap(CLUSTER_COLORS), vmin=-0.5,
+                      vmax=len(CLUSTER_COLORS) - 0.5, edgecolors="white", linewidth=0.2)
+    ax_bar.set_yticks([0.5], ["Cluster"])
+    ax_bar.tick_params(length=0, pad=1, labelbottom=False)
+    boundaries = np.cumsum(ordered_df.groupby("cluster", sort=True).size().to_numpy())[:-1]
+    for a in (ax, ax_bar):
+        for spine in a.spines.values():
+            spine.set_visible(False)
+        for boundary in boundaries:
+            a.axvline(boundary, color="black", linewidth=0.8)
 
-    cluster_sizes = ordered_df.groupby("cluster", sort=True).size().to_numpy()
-    for boundary in np.cumsum(cluster_sizes)[:-1]:
-        grid.ax_heatmap.axvline(boundary, color="black", linewidth=1.5)
-        grid.ax_col_colors.axvline(boundary, color="black", linewidth=1.5)
+    cbar = fig.colorbar(mesh, ax=[ax_bar, ax], pad=0.005, fraction=0.012, aspect=10)
+    cbar.set_label("Standardized value", fontsize=5)
+    cbar.outline.set_linewidth(figstyle.LINE_PT)
+    cbar.ax.tick_params(width=figstyle.LINE_PT, labelsize=5)
+    cbar.solids.set_rasterized(False)
 
-    for label in grid.ax_heatmap.get_xticklabels():
-        gene_name = label.get_text()
-        if gene_name in HIGHLIGHT_GENES:
-            index = HIGHLIGHT_GENES.index(gene_name)
-            label.set_color(GENE_COLORS[index])
-            label.set_weight("bold")
-            label.set_fontsize(14)
-
-    return grid
+    table = ordered_df[["gene", "cluster"] + PARAM_COLS].rename(columns=dict(zip(PARAM_COLS, PARAM_LABELS)))
+    table.insert(2, "cluster name", table["cluster"].map(CLUSTER_LABELS))
+    for label, row in zip(PARAM_LABELS, values):
+        table[f"{label} (standardized, plotted)"] = row
+    table.insert(0, "column order", np.arange(1, len(table) + 1))
+    figstyle.attach_data(fig, {"4g": table})
+    return fig
 
 
 def main(
@@ -132,12 +116,12 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate the parameter heatmap for profile-based clusters.
+    """Generate Fig. 4g.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, load it instead of recomputing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
 
@@ -146,22 +130,12 @@ def main(
         params_df = pd.read_csv(paths.source_data)
     else:
         params_df = _load_data()
-        params_df[["gene"] + PARAM_COLS + ["cluster"]].to_csv(
-            paths.source_data, index=False,
-        )
+        params_df[["gene"] + PARAM_COLS + ["cluster"]].to_csv(paths.source_data, index=False)
         logger.info(f"Saved source data to {paths.source_data}")
 
-    for cluster in sorted(params_df["cluster"].unique()):
-        count = (params_df["cluster"] == cluster).sum()
-        logger.info(f"Cluster {cluster}: {count} genes")
-
-    grid = plot_clustered_heatmap(params_df)
-    grid.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
-    grid.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Saved figure to {paths.figure_png}")
-    grid.fig.clf()
-
-    logger.success("Clustering heatmap complete!")
+    fig = plot_clustered_heatmap(params_df)
+    pdf = figstyle.save(fig, "Fig4", "g")
+    logger.success(f"Fig. 4g saved: {pdf}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,56 @@
+# Fig. 4 layout (mm, top-left origin). Legend target < 300 words -> max height 185 mm.
+# Two columns (a, c, e | b, d, f, h) above g, which needs the full width for 96 gene names at 5 pt.
+figure: Fig4
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: a         # draw.io: manuscript/figures/drawio/SP.drawio, exported at 86 mm
+    x: 2.5
+    y: 0
+    w: 85.7
+    h: 22.3
+    letters: [[a, -2.5, 0]]
+  - name: c         # NMD/manuscript/SPvar/start_prox_pca.py
+    x: 0
+    y: 25
+    w: 88
+    h: 38
+    letters: [[c, 0, 0]]
+  - name: e         # start_prox_predictions.py
+    x: 0
+    y: 65
+    w: 88
+    h: 82
+    letters: [[e, 0, 0]]
+  - name: b         # start_prox_examples.py
+    x: 90
+    y: 0
+    w: 90
+    h: 50
+    letters: [[b, 0, 0]]
+  - name: d         # start_prox_correlations.py
+    x: 90
+    y: 52
+    w: 90
+    h: 27
+    letters: [[d, 0, 0]]
+  - name: f         # start_prox_comparison.py
+    x: 90
+    y: 81
+    w: 90
+    h: 34
+    letters: [[f, 0, 0]]
+  - name: h         # start_prox_cluster_profiles.py
+    x: 90
+    y: 117
+    w: 90
+    h: 30
+    letters: [[h, 0, 0]]
+  - name: g         # start_prox_clustering.py
+    x: 0
+    y: 149
+    w: 180
+    h: 36
+    letters: [[g, 0, 0]]

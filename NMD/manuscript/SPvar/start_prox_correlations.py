@@ -13,6 +13,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from loguru import logger
 
 from NMD.config import TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "start_prox_correlations"
@@ -43,36 +44,38 @@ def _load_combined_data() -> pd.DataFrame:
 
 
 def plot_correlation_heatmap(df: pd.DataFrame):
-    """Create correlation matrix heatmap of PCs vs sigmoid params."""
+    """Fig. 4d: Pearson correlation (pandas .corr) across 96 genes between the scores on
+    PC1-PC4 and the 4-parameter logistic fit parameters and fit R2."""
     row_features = [f"PC{i+1}" for i in range(N_PCS)]
     col_features = ["A", "K", "B", "M", "r2"]
     col_labels = ["Min NMDeff", "Max NMDeff", "Steepness", "Midpoint", "Sigmoid R\u00b2"]
 
-    corr = np.zeros((len(row_features), len(col_features)))
-    for i, pc in enumerate(row_features):
-        for j, feat in enumerate(col_features):
-            corr[i, j] = df[pc].corr(df[feat])
-
+    corr = np.array([[df[pc].corr(df[feat]) for feat in col_features] for pc in row_features])
     corr_df = pd.DataFrame(corr, index=row_features, columns=col_labels)
 
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
+    fig, ax = figstyle.figure("Fig4", "d")
     cmap = LinearSegmentedColormap.from_list("custom", ["#022778", "white", "#ff9e9d"], N=100)
+    mesh = ax.pcolormesh(corr, cmap=cmap, vmin=-1, vmax=1, edgecolors="white", linewidth=0.5)
+    for i in range(corr.shape[0]):
+        for j in range(corr.shape[1]):
+            value = corr[i, j]
+            ax.text(j + 0.5, i + 0.5, f"{value:.2f}".replace("-", "\u2212"), ha="center", va="center",
+                    fontsize=figstyle.SMALL_PT, color="white" if value < -0.55 else "black")
+    ax.set_xticks(np.arange(len(col_labels)) + 0.5, col_labels)
+    ax.set_yticks(np.arange(len(row_features)) + 0.5, row_features)
+    ax.invert_yaxis()
+    ax.tick_params(length=0)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    cbar = fig.colorbar(mesh, ax=ax, pad=0.015, fraction=0.04, aspect=12, ticks=[-1, 0, 1])
+    cbar.set_label("Pearson r")
+    cbar.outline.set_linewidth(figstyle.LINE_PT)
+    cbar.ax.tick_params(width=figstyle.LINE_PT)
+    cbar.solids.set_rasterized(False)
 
-    sns.heatmap(
-        corr_df, annot=True, fmt=".2f", cmap=cmap, center=0,
-        vmin=-1, vmax=1, square=False, linewidths=0.5, cbar=False,
-        ax=ax, annot_kws={"size": 16},
-    )
-    ax.set_ylabel("Principal Components", fontsize=14, weight="bold")
-    ax.set_title(
-        "Correlation of principal components and NMD features",
-        fontsize=20,
-        fontweight="bold",
-    )
-    ax.tick_params(labelsize=16)
-    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
-    plt.setp(ax.get_yticklabels(), rotation=0)
-    plt.tight_layout()
+    long = corr_df.reset_index(names="component").melt(
+        id_vars="component", var_name="feature", value_name="Pearson r")
+    figstyle.attach_data(fig, {"4d": long})
     return fig
 
 
@@ -81,12 +84,12 @@ def main(
     figure_number: str | None = None,
     regenerate: bool = False,
 ):
-    """Generate PC–sigmoid correlation heatmap.
+    """Generate Fig. 4d.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, load it instead of recomputing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
 
@@ -100,12 +103,8 @@ def main(
         logger.info(f"Saved source data to {paths.source_data}")
 
     fig = plot_correlation_heatmap(df)
-    fig.savefig(paths.figure_png, dpi=DPI)
-    fig.savefig(paths.figure_pdf)
-    logger.info(f"Saved figure to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("Correlation analysis complete!")
+    pdf = figstyle.save(fig, "Fig4", "d")
+    logger.success(f"Fig. 4d saved: {pdf}")
 
 
 if __name__ == "__main__":

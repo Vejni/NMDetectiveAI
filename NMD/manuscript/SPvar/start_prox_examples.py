@@ -12,6 +12,7 @@ from statsmodels.nonparametric.smoothers_lowess import lowess
 from loguru import logger
 
 from NMD.config import COLOURS, PROCESSED_DATA_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.analysis.dms_sigmoid_fitting import fit_logistic, logistic4
 
@@ -72,79 +73,95 @@ def _build_source_data(dms_data: pd.DataFrame, ptc_data: pd.DataFrame) -> pd.Dat
     return pd.DataFrame(rows)
 
 
-def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame):
-    """Create plot showing sigmoid fits for highlighted genes vs PTC LOESS."""
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
+def plot_normalization_comparison(dms_data: pd.DataFrame, ptc_data: pd.DataFrame,
+                                  dms_all: pd.DataFrame):
+    """Fig. 4b: DMS observations and 4-parameter logistic fits for four genes, the logistic
+    fit to all DMS PTCs and a LOESS fit (frac 0.4) to somatic TCGA start-proximal PTCs.
 
-    # PTC LOESS
+    dms_data: DMS observations of the highlighted genes (submitted Source Data);
+    ptc_data: TCGA PTCs (submitted Source Data); dms_all: all analysed DMS PTCs.
+    """
+    from matplotlib.lines import Line2D
+
+    fig, ax = figstyle.figure("Fig4", "b")
+    curves, stats_rows, inputs = [], [], []
+
+    # TCGA LOESS
     ptc_clean = ptc_data.dropna(subset=["PTC_CDS_pos", "NMDeff_Norm"])
     ptc_smooth = lowess(ptc_clean["NMDeff_Norm"], ptc_clean["PTC_CDS_pos"], frac=0.4)
-    ax.plot(
-        ptc_smooth[:, 0], ptc_smooth[:, 1],
-        color="gray", linewidth=3, linestyle="--",
-        label=f"TCGA genomewide PTCs LOESS fit (n={len(ptc_clean)})", alpha=0.8, zorder=1,
-    )
+    ax.plot(ptc_smooth[:, 0], ptc_smooth[:, 1], color="gray", linewidth=1.0, linestyle="--",
+            alpha=0.9, zorder=1)
+    handles = [Line2D([], [], color="gray", linewidth=1.0, linestyle="--",
+                      label=f"TCGA PTCs, LOESS (n = {len(ptc_clean)})")]
+    curves.append(pd.DataFrame({"curve": "TCGA LOESS", "position (nt)": ptc_smooth[:, 0],
+                                "NMD efficiency": ptc_smooth[:, 1]}))
+    inputs.append(pd.DataFrame({"series": "TCGA PTC (input of the LOESS fit)",
+                                "gene": np.nan, "position (nt)": ptc_clean["PTC_CDS_pos"].to_numpy(),
+                                "NMD efficiency": ptc_clean["NMDeff_Norm"].to_numpy()}))
 
-    # Overall DMS sigmoid
-    dms_clean = dms_data.dropna(subset=["PTCposition_nt", "NMDeff"])
-    try:
-        all_result = fit_logistic(dms_clean["PTCposition_nt"].values, dms_clean["NMDeff"].values)
-        x_smooth = np.linspace(dms_clean["PTCposition_nt"].min(), dms_clean["PTCposition_nt"].max(), 300)
-        x_scaled = (x_smooth - all_result["x_min"]) / (all_result["x_max"] - all_result["x_min"])
-        y_sigmoid = logistic4(x_scaled, *all_result["params"])
-        ax.plot(
-            x_smooth, y_sigmoid, color=COLOURS[1], linewidth=3, linestyle=":",
-            label=f'Average DMS sigmoid (R\u00b2={all_result["r2"]:.2f})', alpha=0.8, zorder=2,
-        )
-    except Exception as e:
-        logger.warning(f"Failed to fit sigmoid to all DMS data: {e}")
+    # Logistic fit to all DMS PTCs
+    dms_clean = dms_all.dropna(subset=["PTCposition_nt", "NMDeff"])
+    result = fit_logistic(dms_clean["PTCposition_nt"].values, dms_clean["NMDeff"].values)
+    x_smooth = np.linspace(dms_clean["PTCposition_nt"].min(), dms_clean["PTCposition_nt"].max(), 300)
+    y_sigmoid = logistic4((x_smooth - result["x_min"]) / (result["x_max"] - result["x_min"]), *result["params"])
+    ax.plot(x_smooth, y_sigmoid, color=figstyle.DMS_COLOR, linewidth=1.0, linestyle=":", zorder=2)
+    handles.append(Line2D([], [], color=figstyle.DMS_COLOR, linewidth=1.0, linestyle=":",
+                          label=f"All DMS genes, logistic fit (R\u00b2 = {result['r2']:.2f})"))
+    curves.append(pd.DataFrame({"curve": "All DMS genes, logistic fit", "position (nt)": x_smooth,
+                                "NMD efficiency": y_sigmoid}))
+    stats_rows.append({"fit": "All DMS genes", "n PTCs": len(dms_clean),
+                       "n genes": dms_clean["gene"].nunique(), "R2": result["r2"],
+                       **dict(zip(["A", "K", "B", "M"], result["params"]))})
+    inputs.append(pd.DataFrame({"series": "DMS PTC, all genes (input of the all-gene fit)",
+                                "gene": dms_clean["gene"].to_numpy(),
+                                "position (nt)": dms_clean["PTCposition_nt"].to_numpy(),
+                                "NMD efficiency": dms_clean["NMDeff"].to_numpy()}))
 
-    # Per-gene sigmoid fits
-    for i, gene in enumerate(HIGHLIGHT_GENES):
+    points = []
+    for gene in HIGHLIGHT_GENES:
+        color = GENE_COLORS[HIGHLIGHT_GENES.index(gene)]
         gene_clean = dms_data[dms_data["gene"] == gene].dropna(subset=["PTCposition_nt", "NMDeff"])
-        if len(gene_clean) <= 10:
-            continue
-        ax.scatter(
-            gene_clean["PTCposition_nt"], gene_clean["NMDeff"],
-            color=GENE_COLORS[i], alpha=0.3, s=20, label=f"{gene} observations", zorder=2,
-        )
-        try:
-            result = fit_logistic(gene_clean["PTCposition_nt"].values, gene_clean["NMDeff"].values)
-            xg = np.linspace(gene_clean["PTCposition_nt"].min(), gene_clean["PTCposition_nt"].max(), 200)
-            xg_s = (xg - result["x_min"]) / (result["x_max"] - result["x_min"])
-            ax.plot(
-                xg, logistic4(xg_s, *result["params"]),
-                color=GENE_COLORS[i], linewidth=3,
-                label=f'{gene} sigmoid (R\u00b2={result["r2"]:.2f})', zorder=3,
-            )
-        except Exception as e:
-            logger.warning(f"Failed to fit sigmoid for {gene}: {e}")
+        ax.scatter(gene_clean["PTCposition_nt"], gene_clean["NMDeff"], color=color, alpha=0.35,
+                   s=3, linewidths=0, zorder=2)
+        r = fit_logistic(gene_clean["PTCposition_nt"].values, gene_clean["NMDeff"].values)
+        xg = np.linspace(gene_clean["PTCposition_nt"].min(), gene_clean["PTCposition_nt"].max(), 200)
+        yg = logistic4((xg - r["x_min"]) / (r["x_max"] - r["x_min"]), *r["params"])
+        ax.plot(xg, yg, color=color, linewidth=1.0, zorder=3)
+        handles.append(Line2D([], [], color=color, linewidth=1.0, marker="o", markersize=2.2,
+                              markeredgewidth=0, label=f"{gene} (n = {len(gene_clean)}, R\u00b2 = {r['r2']:.2f})"))
+        curves.append(pd.DataFrame({"curve": f"{gene} logistic fit", "position (nt)": xg, "NMD efficiency": yg}))
+        points.append(pd.DataFrame({"gene": gene, "position (nt)": gene_clean["PTCposition_nt"].to_numpy(),
+                                    "NMD efficiency": gene_clean["NMDeff"].to_numpy()}))
+        stats_rows.append({"fit": gene, "n PTCs": len(gene_clean), "n genes": 1, "R2": r["r2"],
+                           **dict(zip(["A", "K", "B", "M"], r["params"]))})
 
-    ax.set_xlabel("PTC Position (nt)", fontsize=18, fontweight="bold")
-    ax.set_ylabel("NMD efficiency", fontsize=18, fontweight="bold")
-    ax.set_title(
-        "NMD evading start proximal PTCs in different genes",
-        fontsize=20,
-        fontweight="bold",
-    )
-    ax.legend(fontsize=12, loc="best", framealpha=0.9, ncol=2)
+    ax.set_xlabel("PTC position in CDS (nt)")
+    ax.set_ylabel("NMD efficiency")
     ax.grid(True, alpha=0.3)
-    ax.tick_params(labelsize=14)
-    plt.tight_layout()
+    order = [0, 1, 2, 3, 4, 5]  # filled by column: summary fits, then genes
+    fig.legend(handles=[handles[i] for i in order], loc="outside upper center", ncol=3,
+               columnspacing=0.8, handlelength=1.8, fontsize=5)
+
+    figstyle.attach_data(fig, {
+        "4b points": pd.concat(points, ignore_index=True),
+        "4b curves": pd.concat(curves, ignore_index=True),
+        "4b fit inputs": pd.concat(inputs, ignore_index=True),
+        "4b statistics": pd.DataFrame(stats_rows),
+    })
     return fig
 
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate start-proximal examples figure.
+    """Generate Fig. 4b.
 
     Args:
         figure_label: Panel label when called from the manuscript app.
         figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, load it instead of recomputing.
+        regenerate: If False and source data exists, draw from it (the file is not rewritten).
     """
     paths = get_paths(
         script_name=SCRIPT_NAME,
@@ -152,26 +169,23 @@ def main(
         figure_number=figure_number,
     )
 
+    # The all-gene logistic fit needs every analysed DMS PTC (not in the panel's source data)
+    dms_all = pd.read_csv(DMS_SP_FILE)
     if not regenerate and paths.source_data.exists():
         logger.info(f"Loading existing source data from {paths.source_data}")
         source = pd.read_csv(paths.source_data)
         dms_data = source[source["data_type"] == "DMS"].rename(columns={"position": "PTCposition_nt"})
         ptc_data = source[source["data_type"] == "PTC"].rename(columns={"position": "PTC_CDS_pos"})
     else:
-        dms_data = pd.read_csv(DMS_SP_FILE)
+        dms_data = dms_all
         ptc_data = _process_ptc_data()
-        # Save only the data that appears on the plot
         source = _build_source_data(dms_data, ptc_data)
         source.to_csv(paths.source_data, index=False)
         logger.info(f"Saved source data to {paths.source_data}")
 
-    fig = plot_normalization_comparison(dms_data, ptc_data)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("Start-proximal examples complete!")
+    fig = plot_normalization_comparison(dms_data, ptc_data, dms_all)
+    pdf = figstyle.save(fig, "Fig4", "b")
+    logger.success(f"Fig. 4b saved: {pdf}")
 
 
 if __name__ == "__main__":
