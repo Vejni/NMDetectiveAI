@@ -26,6 +26,7 @@ from loguru import logger
 from scipy import stats as scipy_stats
 
 from NMD.config import PROCESSED_DATA_DIR, INTERIM_DATA_DIR, RAW_DATA_DIR, TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.manuscript.selection.TCGA_TSG_OG import (
     classify_nmd_regions,
@@ -274,167 +275,80 @@ def select_top_genes(stats: pd.DataFrame, top_n: int | None, fdr_threshold: floa
 
 
 def plot_barplot(stats: pd.DataFrame, genes_to_plot: list):
-    """Horizontal forest plot of per-gene log OR with 95 % CI (TSGs only).
-
-    All tested genes appear as background dots; FDR-significant genes are
-    fully opaque and labelled. Bars are coloured by direction of effect.
-
-    Args:
-        stats: DataFrame with gene statistics including log_odds, ci_lower,
-            ci_upper, p_value, and p_value_fdr columns.
-        genes_to_plot: List of gene symbols to include.
-    """
+    """Fig. 6h: per-gene ln OR (Wald, 95% CI) of NMD-triggering vs NMD-evading somatic PTCs in TCGA,
+    normalised by synonymous variants, for tumour suppressor genes with nominal P < 0.05; FDR-significant
+    genes (BH q < 0.05) coloured by direction and marked with *."""
     plot_data = stats[stats['gene_symbol'].isin(genes_to_plot)].copy()
-    if len(plot_data) == 0:
-        logger.error(f"None of the selected genes found in data: {genes_to_plot}")
-        return
-
-    # Exclude MUC4: extreme synonymous variant count makes CI unusable
-    plot_data = plot_data[plot_data['gene_symbol'] != 'MUC4'].copy()
-
-    # Sort by log OR (lowest → highest)
+    plot_data = plot_data[plot_data['gene_symbol'] != 'MUC4']
     plot_data = plot_data.sort_values('log_odds', ascending=True).reset_index(drop=True)
-    plot_data['plot_index'] = plot_data.index
-    logger.info(f"Plotting {len(plot_data)} genes")
-
     plot_data['fdr_sig'] = plot_data['p_value_fdr'] < FDR_THRESHOLD
 
-    # Color by direction of effect (NMD-evading enriched vs NMD-triggering enriched)
-    def _point_color(row):
-        if not row['fdr_sig']:
-            return NON_SIG_COLOR
-        return TRIGGERING_FDR_COLOR if row['log_odds'] > 0 else EVADING_FDR_COLOR
-
-    fig_width = max(10, len(plot_data) * 0.25)
-    fig, ax = plt.subplots(figsize=(fig_width, 4))
-
-    # ---- Background: non-significant genes (dimmed) ----
-    ns = plot_data[~plot_data['fdr_sig']]
-    for _, row in ns.iterrows():
-        ax.errorbar(
-            row['plot_index'], row['log_odds'],
-            yerr=[[row['log_odds'] - row['ci_lower']],
-                  [row['ci_upper'] - row['log_odds']]],
-            fmt='o', markersize=3, color=NON_SIG_COLOR, alpha=0.50,
-            elinewidth=0.7, capsize=0, zorder=1,
-        )
-
-    # ---- Foreground: FDR-significant genes ----
-    sig = plot_data[plot_data['fdr_sig']]
-    for _, row in sig.iterrows():
-        c = _point_color(row)
-        ax.errorbar(
-            row['plot_index'], row['log_odds'],
-            yerr=[[row['log_odds'] - row['ci_lower']],
-                  [row['ci_upper'] - row['log_odds']]],
-            fmt='o', markersize=6, color=c, alpha=0.9,
-            elinewidth=1.5, capsize=3, zorder=3,
-        )
-
-    ax.axhline(0, color='gray', linestyle='--', linewidth=1, alpha=0.6, zorder=0)
-
-    # ---- X-axis: one tick per gene, * for FDR-significant ----
-    xtick_labels = [
-        f"{row['gene_symbol']}*" if row['fdr_sig'] else row['gene_symbol']
-        for _, row in plot_data.iterrows()
-    ]
-    ax.set_xticks(plot_data['plot_index'])
-    ax.set_xticklabels(xtick_labels, rotation=90, fontsize=12, ha='center')
-    # Bold the FDR-significant tick labels
-    for tick, (_, row) in zip(ax.get_xticklabels(), plot_data.iterrows()):
+    fig, ax = figstyle.figure("Fig6", "h")
+    for i, row in plot_data.iterrows():
         if row['fdr_sig']:
+            color = TRIGGERING_FDR_COLOR if row['log_odds'] > 0 else EVADING_FDR_COLOR
+            kw = dict(markersize=2.6, elinewidth=0.7, alpha=1.0, zorder=3)
+        else:
+            color, kw = NON_SIG_COLOR, dict(markersize=1.8, elinewidth=0.5, alpha=1.0, zorder=1)
+        ax.errorbar(i, row['log_odds'], yerr=[[row['log_odds'] - row['ci_lower']], [row['ci_upper'] - row['log_odds']]],
+                    fmt='o', color=color, capsize=0, **kw)
+    ax.axhline(0, color='gray', linestyle='--', linewidth=figstyle.LINE_PT, zorder=0)
+    ax.set_xticks(range(len(plot_data)),
+                  [f"{g}*" if sig else g for g, sig in zip(plot_data['gene_symbol'], plot_data['fdr_sig'])],
+                  rotation=90, fontsize=figstyle.SMALL_PT)
+    for tick, sig in zip(ax.get_xticklabels(), plot_data['fdr_sig']):
+        tick.set_fontstyle('italic')
+        if sig:
             tick.set_fontweight('bold')
-            tick.set_fontstyle('italic')
+    ax.tick_params(axis='x', length=1.5, pad=1)
+    ax.set_xlim(-0.7, len(plot_data) - 0.3)
+    ax.set_ylabel('ln OR, NMD-triggering\nvs NMD-evading PTCs')
 
-    ax.set_xlabel('')
-    ax.set_ylabel('ln(OR triggering / evading)', fontsize=15, fontweight='bold')
-    ax.tick_params(axis='y', labelsize=14)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    plt.title('NMD triggering vs evading enrichment in TCGA tumor suppressor genes', fontsize=16, fontweight='bold')
-
-    # Custom legend
     from matplotlib.lines import Line2D
-    legend_elems = [
-        Line2D([0], [0], marker='o', color=EVADING_FDR_COLOR, linestyle='none',
-               markersize=8, label='NMD-evading enriched (FDR sig.)'),
-        Line2D([0], [0], marker='o', color=TRIGGERING_FDR_COLOR, linestyle='none',
-               markersize=8, label='NMD-triggering enriched (FDR sig.)'),
-        Line2D([0], [0], marker='o', color=NON_SIG_COLOR, linestyle='none',
-               markersize=8, label='Not significant'),
-    ]
-    ax.legend(handles=legend_elems, fontsize=13, frameon=False, loc='upper left')
+    handles = [Line2D([], [], marker='o', linestyle='none', color=EVADING_FDR_COLOR, markersize=2.6,
+                      label='NMD-evading enriched (FDR < 0.05)'),
+               Line2D([], [], marker='o', linestyle='none', color=TRIGGERING_FDR_COLOR, markersize=2.6,
+                      label='NMD-triggering enriched (FDR < 0.05)'),
+               Line2D([], [], marker='o', linestyle='none', color=NON_SIG_COLOR, markersize=1.8,
+                      label='P < 0.05, FDR \u2265 0.05')]
+    ax.legend(handles=handles, loc='upper left', handletextpad=0.2, borderaxespad=0.2)
 
-    plt.tight_layout()
+    sheet = plot_data[['gene_symbol', 'n_variants', 'n_ptc_triggering', 'n_ptc_evading', 'n_syn_triggering',
+                       'n_syn_evading', 'log_odds', 'se_log_or', 'ci_lower', 'ci_upper', 'z_score', 'p_value',
+                       'p_value_fdr']].rename(columns={
+        'n_variants': 'PTCs', 'n_ptc_triggering': 'NMD-triggering PTCs', 'n_ptc_evading': 'NMD-evading PTCs',
+        'n_syn_triggering': 'synonymous, triggering region', 'n_syn_evading': 'synonymous, evading region',
+        'log_odds': 'ln OR', 'se_log_or': 'SE ln OR', 'ci_lower': '95% CI lower', 'ci_upper': '95% CI upper',
+        'p_value': 'P', 'p_value_fdr': 'BH FDR'})
+    summary = pd.DataFrame([{'tumour suppressor genes tested': len(stats),
+                             'plotted (P < 0.05)': len(plot_data),
+                             'FDR < 0.05': int(plot_data['fdr_sig'].sum())}])
+    figstyle.attach_data(fig, {'6h': sheet, '6h n': summary})
     return fig, plot_data
 
 
-def main(figure_label='h', figure_number='7', regenerate=True):
-    """Main analysis function."""
+def main(figure_label='Fig6h', figure_number='Fig6', regenerate=False):
+    """Fig. 6h; with regenerate False the submitted source data (all tested genes) are plotted unchanged."""
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    if paths.source_data:
-        paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-    
-    logger.info("Starting TCGA cancer gene NMD ratio analysis")
-    logger.info(f"Configuration:")
-    logger.info(f"  USE_AI_PREDICTIONS: {USE_AI_PREDICTIONS}")
-    logger.info(f"  TOP_N: {TOP_N}")
-    logger.info(f"  MIN_PTC: {MIN_PTC}")
-    logger.info(f"  MIN_SYN: {MIN_SYN}")
-    logger.info(f"  FDR_THRESHOLD: {FDR_THRESHOLD}")
-    
-    # Check if full table exists
-    if FULL_TABLE.exists() and not regenerate:
-        logger.info(f"Loading existing full table from {FULL_TABLE}")
-        stats = pd.read_csv(FULL_TABLE)
+    if not regenerate and paths.source_data.exists():
+        stats = pd.read_csv(paths.source_data)
     else:
-        # Load data
         oncogenes, tumor_suppressors, gene_map = load_cancer_genes()
-        cancer_genes = set(tumor_suppressors)  # TSGs only
-        
         stopgain_df = load_stopgain_variants()
         synonymous_df = load_synonymous_variants()
-        
-        # Map gene IDs to gene names
         stopgain_df = stopgain_df.merge(gene_map, left_on='Gene', right_on='gene_id', how='left')
         synonymous_df = synonymous_df.merge(gene_map, left_on='Gene', right_on='gene_id', how='left')
-        
         gene_thresholds = fit_per_gene_gmm_thresholds(stopgain_df)
-
-        # Calculate ratios
-        stats = calculate_nmd_ratios(stopgain_df, synonymous_df,
-                                     cancer_genes=cancer_genes,
-                                     use_ai=USE_AI_PREDICTIONS,
-                                     gene_thresholds=gene_thresholds,
-                                     min_ptc=MIN_PTC,
-                                     min_syn=MIN_SYN,
-                                     ci_level=CI_LEVEL)
-        
-        # Save full table
+        stats = calculate_nmd_ratios(stopgain_df, synonymous_df, cancer_genes=set(tumor_suppressors),
+                                     use_ai=USE_AI_PREDICTIONS, gene_thresholds=gene_thresholds,
+                                     min_ptc=MIN_PTC, min_syn=MIN_SYN, ci_level=CI_LEVEL)
         FULL_TABLE.parent.mkdir(parents=True, exist_ok=True)
         stats.to_csv(FULL_TABLE, index=False)
-        logger.info(f"Saved full statistics to {FULL_TABLE}")
-    
-    # Save source data
-    if paths.source_data:
         stats.to_csv(paths.source_data, index=False)
-        logger.info(f"Saved source data to {paths.source_data}")
-    
-    # Select genes to plot — all nominally significant genes (p < 0.05), excluding MUC4
     genes_to_plot = stats[stats['p_value'] < 0.05]['gene_symbol'].tolist()
-
-    # Create plot
-    result = plot_barplot(stats, genes_to_plot)
-    if result is not None:
-        fig, plot_data = result
-        fig.savefig(paths.figure_png, dpi=300, bbox_inches='tight')
-        fig.savefig(paths.figure_pdf, bbox_inches='tight')
-        logger.info(f"Saved figure to {paths.figure_png}")
-        logger.info(f"Saved PDF to {paths.figure_pdf}")
-        plt.close(fig)
-    
-    logger.info("Analysis complete!")
+    fig, _ = plot_barplot(stats, genes_to_plot)
+    pdf = figstyle.save(fig, 'Fig6', 'h')
+    logger.success(f'Fig. 6h saved: {pdf}')
 
 
 if __name__ == "__main__":

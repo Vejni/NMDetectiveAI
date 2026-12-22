@@ -1,5 +1,5 @@
 """
-Figure 8a: Distribution of NMDetectiveAI predictions on rare gnomAD variants.
+Fig. 6a: Distribution of NMDetectiveAI predictions on rare gnomAD variants.
 Shows 3-component Gaussian mixture model fit for rare stop-gain variants.
 """
 
@@ -12,6 +12,7 @@ from NMD.analysis.gnomad_classification import (
     gmm_parameter_table,
     load_classified_rare_ptcs,
 )
+from NMD.manuscript import figstyle
 from NMD.config import (
     FIGURES_DIR,
     TABLES_DIR,
@@ -146,148 +147,89 @@ def save_source_data(data, output_file):
     logger.info(f"Saved source data to {output_file}")
 
 
-def create_figure(data):
-    """
-    Create single panel figure showing rare variant distribution with GMM fit.
-    
-    Args:
-        data: Dictionary with data for rare variants
-    
-    Returns:
-        matplotlib.figure.Figure
-    """
-    fig, ax = plt.subplots(1, 1, figsize=(6,6))
-    
-    # Process rare variants only
-    for var_type in ['rare']:
-        var_data = data[var_type]
-        predictions = var_data['predictions']
-        gmm = var_data['gmm']
-        threshold1, threshold2 = var_data['thresholds']
-        pred_class = var_data['pred_class']
-        mu1, mu2, mu3 = var_data['components']['means']
-        
-        # Distribution with GMM
-        # Histogram
-        var_label = f"Variants (n={len(predictions):,})"
-        ax.hist(predictions, bins=100, density=True, alpha=0.6, color='gray', label=var_label)
-        
-        # GMM components
-        x = np.linspace(predictions.min(), predictions.max(), 1000)
-        x_2d = x.reshape(-1, 1)
-        
-        logprob = gmm.score_samples(x_2d)
-        responsibilities = gmm.predict_proba(x_2d)
-        pdf = np.exp(logprob)
-        ax.plot(x, pdf, 'k-', linewidth=2.5, label='Mixture', zorder=10)
-        
-        # Individual components
-        pdf_individual = responsibilities * pdf[:, np.newaxis]
-        # Use NMD evading/triggering color palette
-        colors = [COLOURS[2], COLOURS[1], COLOURS[6]]  # NMD-evading (pink), Intermediate (yellow), NMD-triggering (blue)
-        labels = ['NMD evading', 'Intermediate', 'NMD triggering']
-        
-        means = gmm.means_.flatten()
-        idx_sorted = np.argsort(means)
-        
-        for i, idx in enumerate(idx_sorted):
-            ax.plot(x, pdf_individual[:, idx], '--', color=colors[i], 
-                    linewidth=2, label=f'{labels[i]}', alpha=0.8)
-        
-        # Thresholds - use evading/triggering colors
-        ax.axvline(threshold1, color=COLOURS[2], linestyle='--', linewidth=2, 
-                   alpha=0.7, zorder=5)
-        ax.axvline(threshold2, color=COLOURS[6], linestyle='--', linewidth=2, 
-                   alpha=0.7, zorder=5)
-        
-        # Add threshold labels next to the lines (slightly to the right)
-        ax.text(threshold1 + 0.02, ax.get_ylim()[1] * 0.95, f'{threshold1:.2f}', 
-                ha='left', va='top', fontsize=FONT_SIZES['legend'], 
-                bbox=dict(boxstyle='round,pad=0.2', facecolor='white', alpha=0.8))
-        ax.text(threshold2 + 0.02, ax.get_ylim()[1] * 0.95, f'{threshold2:.2f}', 
-                ha='left', va='top', fontsize=FONT_SIZES['legend'], 
-                bbox=dict(boxstyle='round,pad=0.2', facecolor='white', alpha=0.8))
-        
-        ax.set_xlabel('NMDetective-AI prediction', fontsize=FONT_SIZES['axis_label'], fontweight='bold')
-        ax.set_ylabel('Density', fontsize=FONT_SIZES['axis_label'], fontweight='bold')
-        ax.tick_params(labelsize=FONT_SIZES['tick_label'])
-        ax.legend(fontsize=FONT_SIZES['legend'], frameon=True, loc='lower center', ncol=2, bbox_to_anchor=(0.5, -0.45))
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
+EVADING_COLOR, INTERMEDIATE_COLOR, TRIGGERING_COLOR = COLOURS[2], COLOURS[1], COLOURS[6]
 
-    ax.set_title(
-        'Distribution of NMDetective-AI predictions\nfor rare gnomAD PTC variants',
-        fontsize=FONT_SIZES['panel_label'],
-        fontweight='bold',
-    )
-    
-    plt.tight_layout()
-    
-    # Adjust subplot parameters to make room for the legend below
-    plt.subplots_adjust(bottom=0.25)
-    
+
+def read_source_data(path) -> dict:
+    """Split the submitted sectioned CSV (HISTOGRAM_DATA, GMM_DENSITY, ...) into tables."""
+    raw = pd.read_csv(path)
+    sections, current = {}, None
+    for _, row in raw.iterrows():
+        if isinstance(row["section"], str):
+            current = row["section"]
+            sections[current] = []
+        elif current is not None and row.drop("section").notna().any():
+            sections[current].append(row)
+    frame = {k: pd.DataFrame(v) for k, v in sections.items()}
+    return {
+        "histogram": frame["HISTOGRAM_DATA"][["bin_center", "histogram_density"]].astype(float),
+        "mixture": frame["GMM_DENSITY"][["x", "total_density"]].astype(float),
+        "components": frame["GMM_COMPONENTS"][["component", "mean", "std", "weight"]]
+        .assign(**{c: lambda d, c=c: d[c].astype(float) for c in ("mean", "std", "weight")}),
+        "thresholds": frame["THRESHOLDS"][["threshold", "value"]].assign(value=lambda d: d["value"].astype(float)),
+        "eligibility": frame["TRANSCRIPT_ELIGIBILITY"][["transcript_geometry_status", "variants", "transcripts"]],
+    }
+
+
+def plot_from_tables(tables: dict):
+    """Fig. 6a: histogram of NMDetective-AI predictions for rare gnomAD PTCs, three-component
+    Gaussian mixture (total and weighted components) and the two thresholds between components."""
+    fig, ax = figstyle.figure("Fig6", "a")
+    hist, mixture, comps = tables["histogram"], tables["mixture"], tables["components"]
+    thresholds = tables["thresholds"]["value"].tolist()
+    eligible = tables["eligibility"]
+    n_variants = int(float(eligible.loc[eligible["transcript_geometry_status"].eq("eligible"), "variants"].iloc[0]))
+
+    width = float(np.median(np.diff(hist["bin_center"])))
+    ax.bar(hist["bin_center"], hist["histogram_density"], width=width, color="gray", alpha=0.6,
+           linewidth=0, label=f"PTCs (n = {n_variants:,})")
+    ax.plot(mixture["x"], mixture["total_density"], color="black", linewidth=1.0, label="Mixture", zorder=10)
+    x = mixture["x"].to_numpy()
+    rows = []
+    for (_, comp), color, label in zip(comps.sort_values("mean").iterrows(),
+                                        (EVADING_COLOR, INTERMEDIATE_COLOR, TRIGGERING_COLOR),
+                                        ("Evading", "Intermediate", "Triggering")):
+        density = comp["weight"] * np.exp(-0.5 * ((x - comp["mean"]) / comp["std"]) ** 2) / (comp["std"] * np.sqrt(2 * np.pi))
+        ax.plot(x, density, "--", color=color, linewidth=0.9, label=label)
+        rows.append(pd.DataFrame({"component": comp["component"], "x": x, "weighted_density": density}))
+    for value, color in zip(thresholds, (EVADING_COLOR, TRIGGERING_COLOR)):
+        ax.axvline(value, color=color, linestyle=":", linewidth=0.8, zorder=5)
+        ax.text(value + 0.03, 0.98, f"{value:.2f}".replace("-", "\u2212"), transform=ax.get_xaxis_transform(), ha="left", va="top",
+                fontsize=figstyle.SMALL_PT)
+    ax.set_xlabel("NMDetective-AI prediction")
+    ax.set_ylabel("Density")
+    handles, labels = ax.get_legend_handles_labels()
+    order = [labels.index(k) for k in (labels[-1], "Mixture", "Evading", "Intermediate", "Triggering")]
+    fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="outside lower center",
+               ncol=3, handlelength=1.4, columnspacing=0.8)
+
+    figstyle.attach_data(fig, {
+        "6a histogram": hist.rename(columns={"bin_center": "bin centre", "histogram_density": "density"}),
+        "6a mixture": mixture.rename(columns={"total_density": "mixture density"}),
+        "6a components": pd.concat(rows, ignore_index=True).rename(columns={"weighted_density": "weighted component density"}),
+        "6a parameters": comps.rename(columns={"std": "standard deviation"}),
+        "6a thresholds": tables["thresholds"],
+        "6a n": eligible.rename(columns={"transcript_geometry_status": "transcript geometry"}),
+    })
     return fig
 
 
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate Fig6a: rare gnomAD variant prediction distribution.
-
-    Args:
-        figure_label: Panel label when called from the manuscript app.
-        figure_number: Figure number when called from the manuscript app.
-        regenerate: If False and source data exists, skip processing.
-    """
-    logger.info("Generating Fig6a: gnomAD rare variant prediction distributions")
-    
+    """Generate Fig. 6a; with regenerate False the submitted source data are plotted unchanged."""
     from NMD.manuscript.output import get_paths
-    
-    # Use manuscript app output structure if called from app
-    if figure_label is not None and figure_number is not None:
-        paths = get_paths(
-            script_name="gnomad_prediction_distributions",
-            figure_label=figure_label,
-            figure_number=figure_number,
-        )
-        source_data_path = paths.source_data
-        figure_png_path = paths.figure_png
-        figure_pdf_path = paths.figure_pdf
-    else:
-        # Standalone mode
-        fig_output_dir = FIGURES_DIR / "manuscript" / "selection"
-        table_output_dir = TABLES_DIR / "manuscript" / "selection"
-        source_data_path = table_output_dir / "gnomad_prediction_distributions.csv"
-        figure_png_path = fig_output_dir / "gnomad_prediction_distributions.png"
-        figure_pdf_path = fig_output_dir / "gnomad_prediction_distributions.pdf"
-        
-        fig_output_dir.mkdir(parents=True, exist_ok=True)
-        table_output_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Check if we should regenerate data
-    if not regenerate and source_data_path.exists():
-        logger.info(f"Source data {source_data_path} already exists, skipping data processing")
-        logger.info("Note: Data will still be loaded for plotting")
-    
-    # Load and prepare data (always needed for plotting)
-    data = load_and_prepare_data()
-    
-    # Save source data if it doesn't exist or if regenerating
-    if regenerate or not source_data_path.exists():
-        save_source_data(data, source_data_path)
-    
-    # Create and save figure
-    fig = create_figure(data)
-    figure_png_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(figure_png_path, dpi=300, bbox_inches='tight')
-    fig.savefig(figure_pdf_path, bbox_inches='tight')
-    logger.info(f"Figure saved to {figure_png_path}")
-    plt.close(fig)
-    
-    logger.success("Figure 8a generation complete!")
 
+    paths = get_paths(script_name="gnomad_prediction_distributions",
+                      figure_label=figure_label or "Fig6a", figure_number=figure_number or "Fig6")
+    if regenerate or not paths.source_data.exists():
+        data = load_and_prepare_data()
+        save_source_data(data, paths.source_data)
+    fig = plot_from_tables(read_source_data(paths.source_data))
+    pdf = figstyle.save(fig, "Fig6", "a")
+    logger.success(f"Fig. 6a saved: {pdf}")
 
 
 if __name__ == "__main__":

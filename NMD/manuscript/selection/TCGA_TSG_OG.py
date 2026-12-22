@@ -40,6 +40,7 @@ from sklearn.mixture import GaussianMixture
 from loguru import logger
 
 from NMD.config import PROCESSED_DATA_DIR, INTERIM_DATA_DIR, RAW_DATA_DIR, TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_analysis_table_path, get_paths
 
 SCRIPT_NAME = "TCGA_TSG_OG"
@@ -423,100 +424,48 @@ def _fmt_p(p: float) -> str:
 
 
 def plot_forest(results_rule: list[dict], results_ai: list[dict]) -> plt.Figure:
-    """Forest plot of pooled meta-analysis log OR per gene category.
-
-    Each category shows two estimates (circle = rule-based FE/RE pooled OR,
-    open square = AI-filtered FE/RE pooled OR) with 95% CI whiskers.
-    The "Other Genes" CI is shown as a grey background band (genome-wide
-    reference).  I² and p-vs-Other are annotated to the right of each row.
-
-    Args:
-        results_rule: Per-category meta-analysis results (rule-based).
-        results_ai: Per-category meta-analysis results (AI concordance filter).
-
-    Returns:
-        matplotlib Figure.
-    """
+    """Fig. 6g: pooled ln OR (95% CI) of NMD-triggering vs NMD-evading somatic PTCs in TCGA, relative
+    to synonymous variants, per gene category; rule-based (filled circles) and rule + NMDetective-AI
+    concordance filter (open squares); grey band, 95% CI of Other genes (rule-based)."""
     from matplotlib.lines import Line2D
 
-    color_map = {
-        "Tumor Suppressors": COLOR_TSG,
-        "Oncogenes": COLOR_OG,
-        "Essential Genes": COLOR_ESSENTIAL,
-        "Other Genes": COLOR_OTHER,
-    }
-
-    categories = [r["category"] for r in results_rule]
-    n = len(categories)
-    y_positions = np.arange(n)
-    offset = 0.18  # vertical offset to separate rule vs AI within a category
-
-    fig, ax = plt.subplots(figsize=(9, 5))
-
-    # Background band: "Other Genes" rule-based CI as reference
+    color_map = {"Tumor Suppressors": COLOR_TSG, "Oncogenes": COLOR_OG,
+                 "Essential Genes": COLOR_ESSENTIAL, "Other Genes": COLOR_OTHER}
+    names = {"Tumor Suppressors": "Tumor suppressors", "Oncogenes": "Oncogenes",
+             "Essential Genes": "Essential genes", "Other Genes": "Other genes"}
+    fig, ax = figstyle.figure("Fig6", "g")
     other_rule = next(r for r in results_rule if r["category"] == "Other Genes")
-    ax.axvspan(
-        other_rule["ci_lower"], other_rule["ci_upper"],
-        color="#cccccc", alpha=0.35, zorder=0,
-    )
-
+    ax.axvspan(other_rule["ci_lower"], other_rule["ci_upper"], color="#cccccc", alpha=0.5, zorder=0, linewidth=0)
+    offset = 0.17
     for i, (rule, ai) in enumerate(zip(results_rule, results_ai)):
-        cat = rule["category"]
-        color = color_map.get(cat, "#666666")
-
-        # ------- Rule-based (upper offset, circle marker) -------
-        y_rule = y_positions[i] + offset
-        if not np.isnan(rule.get("log_or", np.nan)):
-            ax.errorbar(
-                rule["log_or"], y_rule,
-                xerr=[[rule["log_or"] - rule["ci_lower"]],
-                      [rule["ci_upper"] - rule["log_or"]]],
-                fmt="o", color=color, markersize=8,
-                elinewidth=2, capsize=4, zorder=3,
-                label="Rule-based" if i == 0 else None,
-            )
-
-        # ------- AI concordance filter (lower offset, open square) -------
-        y_ai = y_positions[i] - offset
-        if not np.isnan(ai.get("log_or", np.nan)):
-            ax.errorbar(
-                ai["log_or"], y_ai,
-                xerr=[[ai["log_or"] - ai["ci_lower"]],
-                      [ai["ci_upper"] - ai["log_or"]]],
-                fmt="s", color=color, markersize=7, markerfacecolor="white",
-                markeredgecolor=color, markeredgewidth=1.5,
-                elinewidth=2, capsize=4, alpha=0.85, zorder=3,
-                label="Rule + AI filter" if i == 0 else None,
-            )
-
-    # Null line
-    ax.axvline(0, color="gray", linestyle="--", linewidth=1, alpha=0.6, zorder=1)
-
-    ax.set_yticks(y_positions)
-    labels = [f"{cat} ({next(r for r in results_ai if r['category'] == cat)['n_genes']} genes)" for cat in categories]
-    ax.set_yticklabels(labels, fontsize=14)
-    ax.set_xlabel(
-        "Pooled log OR  [NMD-triggering enrichment relative to synonymous]",
-        fontsize=12, fontweight="bold"
-    )
-    ax.tick_params(axis="x", labelsize=14)
-    ax.invert_yaxis()
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    plt.title("NMD Selection Pressure by Gene Category", fontsize=16, fontweight="bold")
-
-    legend_elements = [
-        Line2D([0], [0], marker="o", color="#444", markersize=7, linestyle="none",
-               label="Rule-based (FE/RE pooled)"),
-        Line2D([0], [0], marker="s", color="#444", markersize=6.5, linestyle="none",
-               markerfacecolor="white", markeredgewidth=1.5,
-               label="Rule + AI filter (FE/RE pooled)"),
-        plt.Rectangle((0, 0), 1, 1, fc="#cccccc", alpha=0.35, edgecolor="none",
-                       label="Other genes 95% CI"),
+        color = color_map.get(rule["category"], "#666666")
+        for res, dy, kw in ((rule, offset, dict(fmt="o", markerfacecolor=color)),
+                            (ai, -offset, dict(fmt="s", markerfacecolor="white"))):  # as submitted: square above
+            ax.errorbar(res["log_or"], i + dy, xerr=[[res["log_or"] - res["ci_lower"]], [res["ci_upper"] - res["log_or"]]],
+                        color=color, markeredgecolor=color, markersize=3, markeredgewidth=0.7,
+                        elinewidth=0.8, capsize=1.5, capthick=0.6, zorder=3, **kw)
+    ax.axvline(0, color="gray", linestyle="--", linewidth=figstyle.LINE_PT, zorder=1)
+    ax.set_yticks(range(len(results_rule)),
+                  [f"{names[r['category']]}\n({int(r['n_genes']):,} / {int(a['n_genes']):,} genes)"
+                   for r, a in zip(results_rule, results_ai)])
+    ax.set_ylim(len(results_rule) - 0.5, -0.5)
+    ax.set_xlabel("Pooled ln OR, NMD-triggering vs\nNMD-evading PTCs (vs synonymous)")
+    handles = [
+        Line2D([], [], marker="o", color="#444444", markersize=3, linestyle="none", label="Rule-based"),
+        Line2D([], [], marker="s", color="#444444", markersize=3, linestyle="none", markerfacecolor="white",
+               markeredgewidth=0.7, label="Rule + NMDetective-AI"),
+        plt.Rectangle((0, 0), 1, 1, fc="#cccccc", alpha=0.5, edgecolor="none", label="Other genes 95% CI"),
     ]
-    ax.legend(handles=legend_elements, fontsize=9.5, loc="lower right", frameon=True)
+    fig.legend(handles=handles, loc="outside upper center", ncol=2, handletextpad=0.3, columnspacing=0.8)
 
-    fig.tight_layout()
+    cols = ["category", "use_ai_filter", "estimator", "log_or", "se", "ci_lower", "ci_upper", "z", "p_value",
+            "Q", "i2", "tau2", "n_genes", "n_ptc_trig", "n_ptc_evad", "p_vs_other"]
+    sheet = pd.DataFrame(results_rule + results_ai)[cols].rename(columns={
+        "use_ai_filter": "NMDetective-AI concordance filter", "estimator": "pooling (FE fixed, RE random effects)",
+        "log_or": "pooled ln OR", "ci_lower": "95% CI lower", "ci_upper": "95% CI upper", "p_value": "P vs 0",
+        "i2": "I2", "n_genes": "genes", "n_ptc_trig": "NMD-triggering PTCs", "n_ptc_evad": "NMD-evading PTCs",
+        "p_vs_other": "P vs Other genes"})
+    figstyle.attach_data(fig, {"6g": sheet})
     return fig
 
 
@@ -524,8 +473,8 @@ def plot_forest(results_rule: list[dict], results_ai: list[dict]) -> plt.Figure:
 # Main
 # ===================================================================
 
-def main(figure_label=None, figure_number=None, regenerate=True):
-    """Run the gene-category NMD selection analysis."""
+def main(figure_label="Fig6g", figure_number="Fig6", regenerate=False):
+    """Run the gene-category NMD selection analysis (Fig. 6g); regenerate False plots the submitted source data."""
     paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
     paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
     if paths.source_data:
@@ -672,10 +621,8 @@ def main(figure_label=None, figure_number=None, regenerate=True):
     # Plot
     # ------------------------------------------------------------------
     fig = plot_forest(results_rule, results_ai)
-    fig.savefig(paths.figure_png, dpi=300, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    logger.info(f"Saved figure to {paths.figure_png}")
-    plt.close(fig)
+    pdf = figstyle.save(fig, "Fig6", "g")
+    logger.info(f"Fig. 6g saved: {pdf}")
 
     logger.info("Analysis complete!")
 

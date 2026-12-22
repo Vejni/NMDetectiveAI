@@ -25,6 +25,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 from loguru import logger
 
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 from NMD.manuscript.selection import gnomad_disease_genes
 
@@ -115,182 +116,110 @@ def build_counts(stats: pd.DataFrame) -> dict:
 
 # ─── Plotting ──────────────────────────────────────────────────────────────────
 
+def counts_from_source(source: pd.DataFrame) -> dict:
+    """Rebuild the build_counts() dictionary from the submitted Fig. 6f source table."""
+    counts = {'evading': {}, 'triggering': {}}
+    for _, row in source.iterrows():
+        if row['group'] == 'non_sig':
+            counts['non_sig'] = int(row['count'])
+        else:
+            counts[row['group']][row['category']] = int(row['count'])
+    nonzero = source[source['pct'] > 0]
+    counts['total'] = int(round(float(np.median(nonzero['count'] * 100 / nonzero['pct']))))
+    return counts
+
+
 def plot_enrichment_summary(counts: dict):
-    """Draw a grouped bar chart with 3 bars per direction + 1 non-sig bar.
+    """Fig. 6f: number of ClinVar disease genes with nominal (P < 0.05) or FDR-significant enrichment
+    of NMD-evading or NMD-triggering PTCs in Test 1, Test 2 and both tests (FDR, same direction)."""
+    from matplotlib.legend_handler import HandlerTuple
 
-    Bars 1 and 2 within each direction are stacked (nominal-only + FDR).
-    Bar 3 is stacked (nominal-only + combined FDR).
-
-    Args:
-        counts: Output of build_counts().
-
-    Returns:
-        matplotlib Figure.
-    """
+    fig, ax = figstyle.figure("Fig6", "f")
     total = counts['total']
-    fig, ax = plt.subplots(figsize=(10, 6))
+    width, step, gap = 0.7, 0.85, 0.6
+    xs_ev = [0, step, 2 * step]
+    x_ns = xs_ev[-1] + step + gap
+    xs_tr = [x_ns + step + gap + i * step for i in range(3)]
+    label_kw = dict(ha='center', va='bottom', fontsize=figstyle.SMALL_PT)
 
-    bar_width = 0.55
-    bar_gap    = 0.12   # gap between bars within a group (horizontal spacing)
-    group_gap  = 1.0    # gap between direction groups
+    def stacked(x, nominal, fdr, nominal_color, fdr_color):
+        ax.bar(x, nominal, width, color=nominal_color, linewidth=0)
+        ax.bar(x, fdr, width, bottom=nominal, color=fdr_color, linewidth=0)
+        ax.text(x, nominal + fdr + 3, f'{fdr}/{nominal + fdr}', **label_kw)
 
-    step = bar_width + bar_gap
-    xs_evading    = [0, step, 2 * step]
-    x_nonsig      = xs_evading[-1] + bar_width + group_gap
-    xs_triggering = [x_nonsig + bar_width + group_gap + i * step for i in range(3)]
+    def solid(x, height, color):
+        ax.bar(x, height, width, color=color, linewidth=0)
+        ax.text(x, height + 3, str(height), **label_kw)
 
-    def _stacked_bar(ax, x, nominal_only, nominal_color, fdr_val, fdr_color):
-        """Draw a two-segment vertical stacked bar."""
-        if nominal_only > 0:
-            ax.bar(x, nominal_only, width=bar_width, bottom=0,
-                    color=nominal_color, edgecolor='white', linewidth=0.8)
-        if fdr_val > 0:
-            ax.bar(x, fdr_val, width=bar_width, bottom=nominal_only,
-                    color=fdr_color, edgecolor='white', linewidth=0.8)
-        total_h = nominal_only + fdr_val
-        if total_h > 0:
-            ax.text(x, total_h + max(total * 0.005, 0.3), f'{fdr_val}/{total_h}',
-                ha='center', va='bottom', fontsize=8, fontweight='bold',
-                color=fdr_color)
+    ev, tr = counts['evading'], counts['triggering']
+    solid(xs_ev[0], ev['both_fdr'], BOTH_FDR_EVADING_COLOR)
+    stacked(xs_ev[1], ev['t2_nominal_only'], ev['t2_fdr'], EVADING_NOMINAL_COLOR, EVADING_FDR_COLOR)
+    stacked(xs_ev[2], ev['t1_nominal_only'], ev['t1_fdr'], EVADING_NOMINAL_COLOR, EVADING_FDR_COLOR)
+    ax.bar(x_ns, counts['non_sig'], width, color=NON_SIG_COLOR, linewidth=0)
+    ax.text(x_ns, counts['non_sig'] + 3, str(counts['non_sig']), **label_kw)
+    stacked(xs_tr[0], tr['t1_nominal_only'], tr['t1_fdr'], TRIGGERING_NOMINAL_COLOR, TRIGGERING_FDR_COLOR)
+    stacked(xs_tr[1], tr['t2_nominal_only'], tr['t2_fdr'], TRIGGERING_NOMINAL_COLOR, TRIGGERING_FDR_COLOR)
+    solid(xs_tr[2], tr['both_fdr'], BOTH_FDR_TRIGGERING_COLOR)
 
-    def _solid_bar(ax, x, height, color):
-        """Draw a single solid vertical bar (for combined FDR)."""
-        if height > 0:
-            ax.bar(x, height, width=bar_width, color=color,
-                    edgecolor='white', linewidth=0.8)
-            ax.text(x, height + max(total * 0.005, 0.3), str(height),
-                    ha='center', va='bottom', fontsize=10, fontweight='bold', color=color)
-
-    # ── NMD-evading bars (vertical) ──────────────────────────────────────
-    ev = counts['evading']
-    _stacked_bar(ax, xs_evading[2], ev['t1_nominal_only'], EVADING_NOMINAL_COLOR,
-                  ev['t1_fdr'], EVADING_FDR_COLOR)
-    _stacked_bar(ax, xs_evading[1], ev.get('t2_nominal_only', 0), EVADING_NOMINAL_COLOR,
-                  ev.get('t2_fdr', 0), EVADING_FDR_COLOR)
-    _solid_bar(ax, xs_evading[0], ev.get('both_fdr', 0), BOTH_FDR_EVADING_COLOR)
-
-    # ── Non-significant bar (vertical) ───────────────────────────────────
-    ns = counts['non_sig']
-    if ns > 0:
-        ax.bar(x_nonsig, ns, width=bar_width, color=NON_SIG_COLOR,
-            edgecolor='white', linewidth=0.8)
-        ax.text(x_nonsig, ns + max(total * 0.005, 0.3), str(ns),
-            ha='center', va='bottom', fontsize=10, fontweight='bold', color='black')
-        
-    # ── NMD-triggering bars (vertical) ──────────────────────────────────
-    tr = counts['triggering']
-    _stacked_bar(ax, xs_triggering[0], tr['t1_nominal_only'], TRIGGERING_NOMINAL_COLOR,
-                  tr['t1_fdr'], TRIGGERING_FDR_COLOR)
-    _stacked_bar(ax, xs_triggering[1], tr.get('t2_nominal_only', 0), TRIGGERING_NOMINAL_COLOR,
-                  tr.get('t2_fdr', 0), TRIGGERING_FDR_COLOR)
-    _solid_bar(ax, xs_triggering[2], tr.get('both_fdr', 0), BOTH_FDR_TRIGGERING_COLOR)
-
-    # ── Group bracket annotations (drawn above bars) ─────────────
-    y_max    = ax.get_ylim()[1]
-    y_br     = y_max + max(total * 0.04, 0.1)
-    tick_h   = max(total * 0.018, 1.0)
-
-    def _group_bracket(xs, label, color):
-        x0 = xs[0] - bar_width / 2
-        x1 = xs[-1] + bar_width / 2
-        xm = (x0 + x1) / 2
-        ax.plot([x0, x1], [y_br, y_br],             color=color, linewidth=1.5, clip_on=False)
-        ax.plot([x0, x0], [y_br, y_br - tick_h],    color=color, linewidth=1.5, clip_on=False)
-        ax.plot([x1, x1], [y_br, y_br - tick_h],    color=color, linewidth=1.5, clip_on=False)
-        ax.text(xm, y_br - tick_h * 1.1, label,
-                ha='center', va='top', fontsize=11, fontweight='bold', color=color, clip_on=False)
-
-    # ── x-tick labels (categories horizontally) ───────────────────────────────
-    tick_xs     = xs_evading + [x_nonsig] + xs_triggering
-    tick_labels = [
-        'Pass both FDR\n+concordant\ndirection', 'Test 2\np<0.05', 'Test 1\np<0.05',
-        'Non-sig',
-        'Test 1\np<0.05', 'Test 2\np<0.05', 'Pass both FDR\n+concordant\ndirection',
-    ]
-    ax.set_xticks(tick_xs)
-    ax.set_xticklabels(tick_labels, fontsize=14, rotation=50, ha='center')
-
-    # ── Legend ───────────────────────────────────────────────────────────────
-    legend_handles = [
-        mpatches.Patch(color=EVADING_NOMINAL_COLOR,     label='Evading – nominal only (p<0.05)'),
-        mpatches.Patch(color=EVADING_FDR_COLOR,         label='Evading – pass T1/T2 FDR (0.01/0.25)'),
-        mpatches.Patch(color=BOTH_FDR_EVADING_COLOR,    label='Evading – pass both FDR + concordant direction'),
-        mpatches.Patch(color=TRIGGERING_NOMINAL_COLOR,  label='Triggering – nominal only (p<0.05)'),
-        mpatches.Patch(color=TRIGGERING_FDR_COLOR,      label='Triggering – pass T1/T2 FDR (0.01/0.25)'),
-        mpatches.Patch(color=BOTH_FDR_TRIGGERING_COLOR, label='Triggering – pass both FDR + concordant direction'),
-        mpatches.Patch(color=NON_SIG_COLOR,             label='Non-significant'),
-    ]
-    ax.legend(handles=legend_handles, fontsize=12, loc='upper center',
-              frameon=True, edgecolor='#cccccc', ncol=3, bbox_to_anchor=(0.5, -0.35))
-
-    # ── Axes style ───────────────────────────────────────────────────────────
-    ax.set_ylabel('Number of genes (total tested n={})'.format(total), fontsize=14, fontweight='bold')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.tick_params(axis='y', labelsize=14)
+    top = max(ev['t1_nominal_only'] + ev['t1_fdr'], counts['non_sig'], tr['t1_nominal_only'] + tr['t1_fdr'])
+    y_br = top * 1.12
+    for xs, label, color in ((xs_ev, 'NMD-evading\nenriched', EVADING_FDR_COLOR),
+                             (xs_tr, 'NMD-triggering\nenriched', TRIGGERING_FDR_COLOR)):
+        x0, x1 = xs[0] - width / 2, xs[-1] + width / 2
+        ax.plot([x0, x0, x1, x1], [y_br - top * 0.03, y_br, y_br, y_br - top * 0.03], color=color,
+                linewidth=figstyle.LINE_PT, clip_on=False)
+        ax.text((x0 + x1) / 2, y_br + top * 0.02, label, ha='center', va='bottom', color=color,
+                fontsize=figstyle.BASE_PT)
+    ax.set_ylim(0, y_br * 1.16)
+    ax.set_xticks(xs_ev + [x_ns] + xs_tr,
+                  ['Both', 'Test 2', 'Test 1', 'Not\nsignificant', 'Test 1', 'Test 2', 'Both'])
     ax.tick_params(axis='x', length=0)
-    ax.set_xlim(xs_evading[0] - bar_width, xs_triggering[-1] + bar_width)
-    plt.subplots_adjust(bottom=0.25, top=0.85, left=0.1, right=0.95)
-    plt.title("Significance levels of NMD category enrichment in disease genes", fontsize=18, fontweight='bold')
+    ax.set_xlim(xs_ev[0] - width, xs_tr[-1] + width)
+    ax.set_ylabel(f'Disease genes (of {total} tested)')
 
-    # Now that bars are drawn, compute bracket y position and draw group brackets
-    y_max = ax.get_ylim()[1]
-    y_br  = y_max + max(total * 0.04, 0.1)
-    _group_bracket(xs_evading,    'NMD evading\nenriched',    EVADING_FDR_COLOR)
-    _group_bracket(xs_triggering, 'NMD triggering\nenriched', TRIGGERING_FDR_COLOR)
+    p = lambda c: mpatches.Patch(color=c, linewidth=0)
+    handles = [(p(EVADING_NOMINAL_COLOR), p(TRIGGERING_NOMINAL_COLOR)),
+               (p(EVADING_FDR_COLOR), p(TRIGGERING_FDR_COLOR)),
+               (p(BOTH_FDR_EVADING_COLOR), p(BOTH_FDR_TRIGGERING_COLOR)),
+               p(NON_SIG_COLOR)]
+    labels = ['P < 0.05 only', f'FDR (Test 1 < {FDR_T1_THRESHOLD}, Test 2 < {FDR_T2_THRESHOLD})',
+              'Both tests FDR, same direction', 'Not significant (P \u2265 0.05 in both)']
+    fig.legend(handles, labels, handler_map={tuple: HandlerTuple(ndivide=None, pad=0)},
+               loc='outside lower center', ncol=2, handlelength=1.6, columnspacing=0.8)
 
-    # Expand ylim to make room for bracket/labels
-    ax.set_ylim(top=y_br + max(total * 0.01, 0.5))
-
-    # LOEUF colorbar (not applicable here, but keeping placeholder)
-    # Since this plot doesn't use LOEUF, remove colorbar
-
+    rows = []
+    for direction, d in (('evading', ev), ('triggering', tr)):
+        for test, nominal_key, fdr_key in (('Test 1', 't1_nominal_only', 't1_fdr'),
+                                           ('Test 2', 't2_nominal_only', 't2_fdr')):
+            rows.append({'direction': f'NMD-{direction} enriched', 'bar': test,
+                         'genes P < 0.05 only': d[nominal_key], 'genes FDR-significant': d[fdr_key],
+                         'genes total (bar height)': d[nominal_key] + d[fdr_key]})
+        rows.append({'direction': f'NMD-{direction} enriched', 'bar': 'Both tests FDR, same direction',
+                     'genes FDR-significant': d['both_fdr'], 'genes total (bar height)': d['both_fdr']})
+    rows.append({'direction': 'neither', 'bar': 'Not significant (P >= 0.05 in both tests)',
+                 'genes total (bar height)': counts['non_sig']})
+    sheet = pd.DataFrame(rows)
+    sheet['genes tested'] = total
+    figstyle.attach_data(fig, {'6f': sheet})
     return fig
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
-def main(figure_label=None, figure_number=None, regenerate=True):
-    """Main execution function."""
-    paths = get_paths(SCRIPT_NAME, figure_label=figure_label, figure_number=figure_number)
-    paths.figure_png.parent.mkdir(parents=True, exist_ok=True)
-    if paths.source_data:
-        paths.source_data.parent.mkdir(parents=True, exist_ok=True)
-
-    logger.info("Starting disease gene NMD enrichment summary...")
-
-    stats = load_stats()
-    counts = build_counts(stats)
-    total = counts['total']
-
-    logger.info(f"Total disease genes tested: {total}")
-    for direction in ('evading', 'triggering'):
-        logger.info(f"  {direction}:")
-        for k, v in counts[direction].items():
-            logger.info(f"    {k}: {v} ({v / total * 100:.1f}%)")
-    logger.info(f"  non_sig: {counts['non_sig']} ({counts['non_sig'] / total * 100:.1f}%)")
-
-    # Save source data
-    if paths.source_data:
-        rows = []
-        for direction in ('evading', 'triggering'):
-            for k, v in counts[direction].items():
-                rows.append({'group': direction, 'category': k, 'count': v,
-                             'pct': round(v / total * 100, 2)})
-        rows.append({'group': 'non_sig', 'category': 'non_sig',
-                     'count': counts['non_sig'],
-                     'pct': round(counts['non_sig'] / total * 100, 2)})
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate Fig. 6f; with regenerate False the submitted source counts are plotted unchanged."""
+    paths = get_paths(SCRIPT_NAME, figure_label=figure_label or 'Fig6f', figure_number=figure_number or 'Fig6')
+    if regenerate or not paths.source_data.exists():
+        counts = build_counts(load_stats())
+        rows = [{'group': d, 'category': k, 'count': v, 'pct': round(v / counts['total'] * 100, 2)}
+                for d in ('evading', 'triggering') for k, v in counts[d].items()]
+        rows.append({'group': 'non_sig', 'category': 'non_sig', 'count': counts['non_sig'],
+                     'pct': round(counts['non_sig'] / counts['total'] * 100, 2)})
         pd.DataFrame(rows).to_csv(paths.source_data, index=False)
-        logger.info(f"Source data saved to {paths.source_data}")
-
+    counts = counts_from_source(pd.read_csv(paths.source_data))
     fig = plot_enrichment_summary(counts)
-    fig.savefig(paths.figure_png, dpi=300, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    logger.info(f"PDF saved to {paths.figure_pdf}")
-    plt.close(fig)
-
-    logger.info("Done.")
+    pdf = figstyle.save(fig, 'Fig6', 'f')
+    logger.success(f'Fig. 6f saved: {pdf}')
 
 
 if __name__ == "__main__":

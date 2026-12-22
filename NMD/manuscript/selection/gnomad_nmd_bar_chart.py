@@ -8,6 +8,7 @@ mechanisms among rare gnomAD PTCs, with shading based on AI predictions.
 Analyzes rare (<0.1% MAF) PTCs from the gnomAD v4.1 database.
 """
 
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from loguru import logger
@@ -21,6 +22,7 @@ from NMD.analysis.gnomad_classification import (
     gmm_parameter_table,
     load_classified_rare_ptcs,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -120,76 +122,57 @@ def process_data(source_data_path=None, regenerate=True):
 # ============================================================================
 
 def plot_from_table(df):
-    """
-    Create bar chart visualization of NMD evasion mechanisms.
-    
-    Args:
-        df: DataFrame with evasion category counts
-    """
-    logger.info("Creating figure...")
-    
-    fig, ax = plt.subplots(1, 1, figsize=FIGURE_SIZE)
+    """Fig. 6c: NMDetective-AI class of rare gnomAD PTCs within each positional-rule category."""
+    fig, ax = figstyle.figure("Fig6", "c")
     percentages = (
         df.pivot(index='rule_category', columns='ai_category', values='percentage_within_rule')
+        .reindex(index=RULE_CATEGORIES, columns=AI_CATEGORIES, fill_value=0)
+    )
+    counts = (
+        df.pivot(index='rule_category', columns='ai_category', values='count')
         .reindex(index=RULE_CATEGORIES, columns=AI_CATEGORIES, fill_value=0)
     )
     totals = df.groupby('rule_category', observed=True)['rule_total'].first().reindex(RULE_CATEGORIES)
     evading_threshold = df['evading_threshold'].iloc[0]
     triggering_threshold = df['triggering_threshold'].iloc[0]
+    fmt = lambda v: f"{v:.2f}".replace("-", "\u2212")
     legend_labels = {
-        'Evading': f'Evading (≤ {evading_threshold:.2f})',
-        'Intermediate': (
-            f'Intermediate ({evading_threshold:.2f} to {triggering_threshold:.2f})'
-        ),
-        'Triggering': f'Triggering (≥ {triggering_threshold:.2f})',
+        'Evading': f'Evading (\u2264 {fmt(evading_threshold)})',
+        'Intermediate': f'Intermediate ({fmt(evading_threshold)} to {fmt(triggering_threshold)})',
+        'Triggering': f'Triggering (\u2265 {fmt(triggering_threshold)})',
     }
-    y_positions = range(len(percentages))
-    left = pd.Series(0, index=percentages.index, dtype=float)
+    y_positions = np.arange(len(percentages))
+    left = np.zeros(len(percentages))
     for ai_category in AI_CATEGORIES:
-        values = percentages[ai_category]
-        ax.barh(
-            y_positions,
-            values,
-            left=left,
-            color=COLORS[ai_category],
-            label=legend_labels[ai_category],
-        )
+        values = percentages[ai_category].to_numpy()
+        ax.barh(y_positions, values, left=left, height=0.7, color=COLORS[ai_category],
+                label=legend_labels[ai_category], linewidth=0)
         for row_index, (start, value) in enumerate(zip(left, values)):
-            if value >= 4:
-                ax.text(
-                    start + value / 2,
-                    row_index,
-                    f'{value:.1f}%',
-                    ha='center',
-                    va='center',
-                    fontsize=11,
-                )
+            if value >= 5:  # narrower segments are too short for a label (values in Source Data)
+                ax.text(start + value / 2, row_index, f'{value:.1f}%', ha='center', va='center',
+                        fontsize=figstyle.SMALL_PT, color='white' if ai_category == 'Triggering' else 'black')
         left = left + values
 
     category_labels = {
-        'Start-proximal': 'Start-proximal\n(≤150 nt)',
+        'Start-proximal': 'Start-proximal (\u2264150 nt)',
         'Last exon': 'Last coding exon',
         '55-nt rule': '55-nt rule',
-        'Long exon': 'Long exon\n(>400 nt)',
+        'Long exon': 'Long exon (>400 nt)',
         'Rule triggering': 'Rule triggering',
     }
-
-    labels = [
-        f"{category_labels.get(category, category)}\n(n={int(totals[category]):,})"
-        for category in percentages.index
-    ]
-    ax.set_yticks(list(y_positions))
-    ax.set_yticklabels(labels, fontsize=15)
-    ax.set_xlabel('NMDetective-AI classification within rule category (%)', fontsize=16, fontweight='bold')
+    ax.set_yticks(y_positions,
+                  [f"{category_labels.get(c, c)}\n(n = {int(totals[c]):,})" for c in percentages.index])
+    ax.set_xlabel('NMDetective-AI class within rule category (%)')
     ax.set_xlim(0, 100)
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, 1.12), ncol=3, fontsize=13, frameon=False)
-    ax.set_title('NMD evasion mechanism', fontsize=16, fontweight='bold', pad=55)
-    ax.invert_yaxis()
-    ax.grid(axis='x', alpha=0.3)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    
-    plt.tight_layout()
+    ax.set_ylim(len(percentages) - 0.5, -0.5)
+    fig.legend(loc='outside upper center', ncol=3, handlelength=1.0, columnspacing=1.0)
+
+    table = df[['rule_category', 'ai_category', 'count', 'rule_total', 'percentage_within_rule']].rename(columns={
+        'rule_category': 'rule category', 'ai_category': 'NMDetective-AI class', 'count': 'PTCs',
+        'rule_total': 'PTCs in rule category', 'percentage_within_rule': 'percent of rule category'})
+    thresholds = pd.DataFrame([{'evading threshold (<=)': evading_threshold,
+                                'triggering threshold (>=)': triggering_threshold}])
+    figstyle.attach_data(fig, {'6c': table, '6c thresholds': thresholds})
     return fig
 
 
@@ -200,40 +183,19 @@ def plot_from_table(df):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate gnomAD NMD evasion mechanisms bar chart (Fig6c).
-
-    Args:
-        figure_label: Panel label (e.g. "Fig6c") when called from the
-            manuscript app.  *None* → standalone mode.
-        figure_number: Figure number (e.g. "Fig6") when called from the
-            manuscript app.
-        regenerate: If *False* and source data already exists, skip the
-            data-processing step and plot directly from the saved table.
-    """
+    """Generate Fig. 6c (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
-        figure_label=figure_label,
-        figure_number=figure_number,
+        figure_label=figure_label or "Fig6c",
+        figure_number=figure_number or "Fig6",
         source_data_ext=".xlsx",
     )
-
-    # Process data (or load if already exists)
-    df = process_data(
-        source_data_path=paths.source_data,
-        regenerate=regenerate,
-    )
-
-    # Create and save figure
-    logger.info("Generating figure...")
+    df = process_data(source_data_path=paths.source_data, regenerate=regenerate)
     fig = plot_from_table(df)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("gnomAD NMD evasion mechanisms bar chart complete!")
+    pdf = figstyle.save(fig, "Fig6", "c")
+    logger.success(f"Fig. 6c saved: {pdf}")
 
 
 if __name__ == "__main__":

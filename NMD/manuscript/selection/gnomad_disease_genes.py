@@ -49,6 +49,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import matplotlib.colorbar as mcolorbar
+import matplotlib.cm as mpl_cm
 from matplotlib.patches import Patch
 from loguru import logger
 from scipy import stats as scipy_stats
@@ -59,6 +60,7 @@ from NMD.analysis.gnomad_classification import (
     load_classified_rare_ptcs,
 )
 from NMD.config import PROCESSED_DATA_DIR, RAW_DATA_DIR, MANUSCRIPT_TABLES_DIR
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 SCRIPT_NAME = "gnomad_top_genes"
@@ -819,5 +821,99 @@ def main(figure_label=None, figure_number=None, regenerate=True):
     logger.info("Analysis complete!")
 
 
+# ---------------------------------------------------------------------------
+# Fig. 6e (final format): points with 95% CI whiskers instead of bars
+# ---------------------------------------------------------------------------
+
+def summary_statistics(stats: pd.DataFrame) -> pd.DataFrame:
+    """Numbers printed in Fig. 6e, from the full gene table (Supplementary Table)."""
+    r_all, p_all = scipy_stats.pearsonr(stats['log_odds_t1'], stats['log_odds_t2'])
+    pass_t1 = stats[stats['p_value_fdr_t1'] < FDR_T1_THRESHOLD]
+    pass_both = pass_t1[pass_t1['p_value_fdr_t2'] < FDR_T2_THRESHOLD]
+    concordant = pass_both[np.sign(pass_both['log_odds_t1']) == np.sign(pass_both['log_odds_t2'])]
+    r_fdr, p_fdr = scipy_stats.pearsonr(concordant['log_odds_t1'], concordant['log_odds_t2'])
+    return pd.DataFrame([
+        {"statistic": "genes tested", "value": len(stats)},
+        {"statistic": f"genes passing Test 1 FDR < {FDR_T1_THRESHOLD}", "value": len(pass_t1)},
+        {"statistic": f"genes passing Test 1 and Test 2 FDR < {FDR_T2_THRESHOLD}", "value": len(pass_both)},
+        {"statistic": "of these, same sign in both tests", "value": len(concordant)},
+        {"statistic": "Pearson r, Test 1 vs Test 2 ln OR, all genes tested", "value": r_all},
+        {"statistic": "two-sided P, all genes tested", "value": p_all},
+        {"statistic": "Pearson r, Test 1 vs Test 2 ln OR, FDR-passing genes with the same sign", "value": r_fdr},
+        {"statistic": "two-sided P, FDR-passing genes with the same sign", "value": p_fdr},
+    ])
+
+
+def plot_points(plot_data: pd.DataFrame, summary: pd.DataFrame):
+    """Fig. 6e: per-gene ln OR (Wald, 95% CI) of NMD-triggering vs NMD-evading PTC allele counts for
+    the 10 most significant genes in each direction; Test 1 filled, Test 2 open; colour = LOEUF decile."""
+    fig, ax = figstyle.figure("Fig6", "e")
+    cmap = mcolors.LinearSegmentedColormap.from_list('loeuf', ['#ff9e9d', '#022778'])
+    norm = mcolors.Normalize(vmin=0, vmax=9)
+    data = plot_data.sort_values('log_odds_t1').reset_index(drop=True)
+    offset = 0.2
+    for i, row in data.iterrows():
+        color = cmap(norm(row['loeuf_decile'])) if pd.notna(row['loeuf_decile']) else '#808080'
+        for test, dy, face in (('t1', offset, color), ('t2', -offset, 'white')):
+            est, lo, hi = row[f'log_odds_{test}'], row[f'ci_lower_{test}'], row[f'ci_upper_{test}']
+            ax.errorbar(est, i + dy, xerr=[[est - lo], [hi - est]], fmt='o', markersize=2.6,
+                        color=color, markerfacecolor=face, markeredgecolor=color, markeredgewidth=0.6,
+                        elinewidth=0.6, capsize=0)
+    n_evading = int((data['log_odds_t1'] < 0).sum())
+    ax.axhline(n_evading - 0.5, color='gray', linestyle='--', linewidth=figstyle.LINE_PT)
+    ax.axvline(0, color='gray', linestyle=':', linewidth=figstyle.LINE_PT)
+    ax.set_yticks(range(len(data)), [f"{g} ({int(n)})" for g, n in zip(data['gene_symbol'], data['n_variants'])])
+    ax.set_ylim(-0.7, len(data) - 0.3)
+    ax.set_xlabel('ln OR, NMD-triggering vs NMD-evading PTCs')
+    ax.set_ylabel('Gene (PTCs)')
+    ax.text(0.0, -0.17, '\u2190 NMD exacerbates phenotype', transform=ax.transAxes, ha='left', va='top',
+            fontsize=figstyle.SMALL_PT)
+    ax.text(1.0, -0.17, 'NMD mitigates phenotype \u2192', transform=ax.transAxes, ha='right', va='top',
+            fontsize=figstyle.SMALL_PT)
+
+    v = summary.set_index('statistic')['value']
+    lines = [
+        f"{int(v.iloc[0])} genes tested",
+        f"FDR pass: Test 1 {int(v.iloc[1])}, both {int(v.iloc[2])}",
+        f"Test 1 vs 2: r = {v.iloc[4]:.2f} (all)",
+        f"r = {v.iloc[6]:.2f} (both FDR, same sign,",
+        f"     n = {int(v.iloc[3])})",
+    ]
+    ax.text(0.02, 0.98, "\n".join(lines), transform=ax.transAxes, ha='left', va='top', fontsize=figstyle.SMALL_PT)
+
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], marker='o', linestyle='none', color='#555555', markersize=2.6, label='Test 1'),
+               Line2D([], [], marker='o', linestyle='none', color='#555555', markerfacecolor='white',
+                      markersize=2.6, markeredgewidth=0.6, label='Test 2')]
+    ax.legend(handles=handles, loc='lower right', bbox_to_anchor=(1.0, 0.0), handletextpad=0.2)
+    cax = ax.inset_axes([0.6, 0.15, 0.025, 0.22])
+    cbar = fig.colorbar(mpl_cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, ticks=[0, 9])
+    cbar.solids.set_rasterized(False)
+    cbar.ax.set_yticklabels(['0 (constrained)', '9'])
+    cbar.set_label('LOEUF decile', fontsize=figstyle.SMALL_PT, labelpad=1)
+    cbar.ax.yaxis.set_label_position('left')
+    cbar.ax.tick_params(labelsize=figstyle.SMALL_PT, length=1.5, pad=1)
+
+    sheet = data[['gene_symbol', 'n_variants', 'loeuf_decile',
+                  'log_odds_t1', 'ci_lower_t1', 'ci_upper_t1', 'p_value_t1', 'p_value_fdr_t1',
+                  'log_odds_t2', 'ci_lower_t2', 'ci_upper_t2', 'p_value_t2', 'p_value_fdr_t2',
+                  'p_value_combined', 'p_value_fdr_combined']].rename(columns={
+        'n_variants': 'PTCs', 'loeuf_decile': 'LOEUF decile'})
+    figstyle.attach_data(fig, {'6e': sheet, '6e statistics': summary})
+    return fig
+
+
+def main_final(regenerate: bool = False):
+    """Fig. 6e from the submitted source data (20 plotted genes) plus LOEUF deciles for colour and
+    the printed summary numbers from the full gene table."""
+    paths = get_paths(SCRIPT_NAME, figure_label='Fig6e', figure_number='Fig6')
+    if regenerate or not paths.source_data.exists():
+        main(figure_label='Fig6e', figure_number='Fig6', regenerate=True)
+    plot_data = pd.read_csv(paths.source_data).merge(load_constraint_metrics(), on='gene_symbol', how='left')
+    fig = plot_points(plot_data, summary_statistics(pd.read_csv(SUPP_TABLE)))
+    pdf = figstyle.save(fig, 'Fig6', 'e')
+    logger.success(f'Fig. 6e saved: {pdf}')
+
+
 if __name__ == "__main__":
-    main()
+    main_final()

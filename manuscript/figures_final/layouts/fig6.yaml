@@ -1,0 +1,57 @@
+# Fig. 6 layout (mm, top-left origin). Legend target < 300 words -> max height 185 mm
+# (the submitted figure was 231 mm tall).
+# a | b | d (d spans two rows) / c / e | f / h | g
+figure: Fig6
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: a         # NMD/manuscript/selection/gnomad_prediction_distributions.py
+    x: 0
+    y: 0
+    w: 56
+    h: 44
+    letters: [[a, 0, 0]]
+  - name: b         # gnomad_nmd_pie_charts.py
+    x: 58
+    y: 0
+    w: 62
+    h: 44
+    letters: [[b, 0, 0]]
+  - name: c         # gnomad_nmd_bar_chart.py
+    x: 0
+    y: 46
+    w: 120
+    h: 40
+    letters: [[c, 0, 0]]
+  - name: d         # gnomad_rarity_and_constrain.py
+    x: 122
+    y: 0
+    w: 58
+    h: 86
+    letters: [[d, 0, 0]]
+  - name: e         # gnomad_disease_genes.py
+    x: 0
+    y: 88
+    w: 92
+    h: 56
+    letters: [[e, 0, 0]]
+  - name: f         # gnomad_disease_gene_enrichment.py
+    x: 94
+    y: 88
+    w: 86
+    h: 56
+    letters: [[f, 0, 0]]
+  - name: g         # TCGA_TSG_OG.py
+    x: 0
+    y: 146
+    w: 64
+    h: 39
+    letters: [[g, 0, 0]]
+  - name: h         # TCGA_cancer_genes.py
+    x: 66
+    y: 146
+    w: 114
+    h: 39
+    letters: [[h, 0, 0]]

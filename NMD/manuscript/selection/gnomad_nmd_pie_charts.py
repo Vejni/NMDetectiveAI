@@ -21,6 +21,7 @@ from NMD.analysis.gnomad_classification import (
     gmm_parameter_table,
     load_classified_rare_ptcs,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -41,6 +42,7 @@ COLORS = {
     'NMD_evading': EVADING_2_TRIGGERING_COLOUR_GRAD[0],  # '#ff9e9d' - pink
     'Intermediate': '#7f7f7f',  # gray
 }
+INTERMEDIATE_COLOR = '#bdbdbd'  # as in 6c-d
 
 
 def process_data(source_data_path=None, regenerate=True):
@@ -116,74 +118,33 @@ def process_data(source_data_path=None, regenerate=True):
 # PLOTTING FUNCTIONS
 # ============================================================================
 
-def plot_from_table(rule_data, ai_data=None):
-    """
-    Create pie chart visualization of NMD status.
-    
-    Args:
-        rule_data: DataFrame with rule-based category counts
-        ai_data: DataFrame with AI-based category counts (optional)
-    """
-    logger.info("Creating figure...")
-    
-    # Create figure with 2 subplots
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=FIGURE_SIZE)
-    
-    # --- Subplot 1: Pie chart showing triggering vs evading (rule-based) ---
-    triggering_count = rule_data[rule_data['category'] == 'NMD_triggering']['count'].values[0]
-    evading_count = rule_data[rule_data['category'] == 'NMD_evading']['count'].values[0]
-    total = triggering_count + evading_count
-    
-    pie_data = [triggering_count, evading_count]
-    pie_labels = [
-        f'Triggering\n{triggering_count}\n({triggering_count/total*100:.1f}%)',
-        f'Evading\n{evading_count}\n({evading_count/total*100:.1f}%)'
-    ]
-    pie_colors = [COLORS['NMD_triggering'], COLORS['NMD_evading']]
-    
-    ax1.pie(pie_data, labels=pie_labels, colors=pie_colors, autopct='',
-            startangle=90, textprops={'fontsize': 12}, radius=0.75)
-    ax1.set_title('Rule-based NMD status', fontsize=15, fontweight='bold')
-    
-    # --- Subplot 2: Pie chart showing prediction-based categorization ---
-    if ai_data is not None and len(ai_data) > 0:
-        # Get counts for each category
-        pred_triggering = ai_data[ai_data['category'] == 'Triggering']['count'].values
-        pred_evading = ai_data[ai_data['category'] == 'Evading']['count'].values
-        pred_intermediate = ai_data[ai_data['category'] == 'Intermediate']['count'].values
-        
-        pred_triggering = pred_triggering[0] if len(pred_triggering) > 0 else 0
-        pred_evading = pred_evading[0] if len(pred_evading) > 0 else 0
-        pred_intermediate = pred_intermediate[0] if len(pred_intermediate) > 0 else 0
-        pred_total = pred_triggering + pred_evading + pred_intermediate
-        
-        if pred_total > 0:
-            # Create pie chart
-            pred_pie_data = [pred_triggering, pred_evading, pred_intermediate]
-            pred_pie_labels = [
-                f'Triggering\n{pred_triggering}\n({pred_triggering/pred_total*100:.1f}%)',
-                f'Evading\n{pred_evading}\n({pred_evading/pred_total*100:.1f}%)',
-                f'Intermediate\n{pred_intermediate}\n({pred_intermediate/pred_total*100:.1f}%)'
-            ]
-            pred_pie_colors = [COLORS['NMD_triggering'], COLORS['NMD_evading'], COLORS['Intermediate']]
-            
-            ax2.pie(pred_pie_data, labels=pred_pie_labels, colors=pred_pie_colors,
-                    autopct='', startangle=90, textprops={'fontsize': 11}, radius=0.75)
-            ax2.set_title(
-                'NMDetective-AI predicted\nNMD status',
-                fontsize=15,
-                fontweight='bold',
-            )
-        else:
-            ax2.text(0.5, 0.5, 'No AI predictions available',
-                    ha='center', va='center', fontsize=18, transform=ax2.transAxes)
-            ax2.axis('off')
-    else:
-        ax2.text(0.5, 0.5, 'No AI predictions available',
-                ha='center', va='center', fontsize=18, transform=ax2.transAxes)
-        ax2.axis('off')
-    
-    plt.tight_layout()
+def plot_from_table(rule_data, ai_data):
+    """Fig. 6b: share of rare gnomAD PTCs called NMD-triggering or NMD-evading by the positional
+    rules (left) and by NMDetective-AI with the 6a thresholds (right)."""
+    fig, (ax1, ax2) = figstyle.figure("Fig6", "b", ncols=2)
+    colors = {"Triggering": COLORS["NMD_triggering"], "Evading": COLORS["NMD_evading"],
+              "Intermediate": INTERMEDIATE_COLOR}
+    rule = rule_data.set_index("category")["count"].rename(
+        {"NMD_triggering": "Triggering", "NMD_evading": "Evading"}).reindex(["Triggering", "Evading"])
+    ai = ai_data.set_index("category")["count"].reindex(["Triggering", "Evading", "Intermediate"])
+    for ax, counts, title in ((ax1, rule, "Positional rules"), (ax2, ai, "NMDetective-AI")):
+        total = counts.sum()
+        labels = [f"{k}\n{v:,}\n({v / total * 100:.1f}%)" for k, v in counts.items()]
+        _, texts = ax.pie(counts.values, labels=labels, colors=[colors[k] for k in counts.index],
+                          startangle=90, counterclock=True, radius=1.0, labeldistance=0.55,
+                          wedgeprops=dict(linewidth=0.5, edgecolor="white"),
+                          textprops=dict(fontsize=figstyle.SMALL_PT, ha="center"))
+        for text, category in zip(texts, counts.index):
+            text.set_color("white" if category == "Triggering" else "black")
+        ax.set_title(f"{title}\n(n = {total:,})", fontsize=figstyle.BASE_PT, pad=2)
+        ax.set_aspect("equal")
+
+    table = pd.concat([
+        pd.DataFrame({"classification": "positional rules", "category": rule.index, "PTCs": rule.values}),
+        pd.DataFrame({"classification": "NMDetective-AI", "category": ai.index, "PTCs": ai.values}),
+    ], ignore_index=True)
+    table["percent of classification"] = 100 * table["PTCs"] / table.groupby("classification")["PTCs"].transform("sum")
+    figstyle.attach_data(fig, {"6b": table})
     return fig
 
 
@@ -194,40 +155,19 @@ def plot_from_table(rule_data, ai_data=None):
 def main(
     figure_label: str | None = None,
     figure_number: str | None = None,
-    regenerate: bool = True,
+    regenerate: bool = False,
 ):
-    """Generate gnomAD NMD status pie charts (Fig6b).
-
-    Args:
-        figure_label: Panel label (e.g. "Fig6b") when called from the
-            manuscript app.  *None* → standalone mode.
-        figure_number: Figure number (e.g. "Fig6") when called from the
-            manuscript app.
-        regenerate: If *False* and source data already exists, skip the
-            data-processing step and plot directly from the saved table.
-    """
+    """Generate Fig. 6b (the source data file is only written when regenerate is True)."""
     paths = get_paths(
         script_name=SCRIPT_NAME,
-        figure_label=figure_label,
-        figure_number=figure_number,
+        figure_label=figure_label or "Fig6b",
+        figure_number=figure_number or "Fig6",
         source_data_ext=".xlsx",
     )
-
-    # Process data (or load if already exists)
-    rule_data, ai_data = process_data(
-        source_data_path=paths.source_data,
-        regenerate=regenerate,
-    )
-
-    # Create and save figure
-    logger.info("Generating figure...")
+    rule_data, ai_data = process_data(source_data_path=paths.source_data, regenerate=regenerate)
     fig = plot_from_table(rule_data, ai_data)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches='tight')
-    fig.savefig(paths.figure_pdf, bbox_inches='tight')
-    logger.info(f"Figure saved to {paths.figure_png}")
-    plt.close(fig)
-
-    logger.success("gnomAD NMD pie charts complete!")
+    pdf = figstyle.save(fig, "Fig6", "b")
+    logger.success(f"Fig. 6b saved: {pdf}")
 
 
 if __name__ == "__main__":

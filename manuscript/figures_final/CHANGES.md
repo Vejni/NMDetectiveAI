@@ -65,6 +65,22 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Text: Results and Supplementary Notes, qPCR validation: r = 0.82 -> 0.83, and the Fig. 5e legend "22 variants" -> "21 variants".
 - Text: Fig. 5 legend (b): name the test, two-sided Student's t-test (t = 9.26, d.f. = 864).
 
+## Figure 6
+- Height 231 -> 185 mm (journal maximum for a legend under 300 words): panels rearranged (a, b, d / c / e, f / g, h). All text is now 5-7 pt; 6a, 6b, 6d and 6f had been about half that at print size.
+- 6b: labels inside the slices. The intermediate class uses the same light grey as in 6c-d (it was darker). Pie titles read "Positional rules" and "NMDetective-AI", each with n.
+- 6c: segment labels below 5% dropped (the 4.5% label ran past the bar end; the value is in the Source Data).
+- 6d: P values written as × 10⁻ⁿ; Source Data names the test (two-sided Fisher's exact test).
+- 6e: bars replaced by points with 95% CI whiskers (editor's request): Test 1 filled, Test 2 open, coloured by LOEUF decile as before. The printed statistics are kept, rounded to 2 decimals (r = 0.328 -> 0.33, 0.875 -> 0.88).
+- 6e Source Data: adds the LOEUF decile of each gene (gnomAD constraint table) and the printed statistics (from the full 611-gene table, `reports/tables/gnomad_top_genes.csv`). The submitted file had neither, so the colours and the statistics box could not be traced. The 20 plotted genes match the submitted values exactly.
+- 6f: seven-entry key condensed to three paired shades plus "not significant". The Source Data lists only the plotted bars; the submitted file also had two unplotted categories (t1_sig_t2_ns).
+- 6g: x-axis label no longer cut off. Each category label gives both gene counts (rule-based / with NMDetective-AI filter); the submitted labels gave only the filtered count, but both estimates are plotted.
+- 6h: Source Data holds only the 51 plotted genes (P < 0.05), plus the number tested (162); the submitted file had all 162.
+- Text: Fig. 6 legend:
+  - remove "MUC4 not shown" (MUC4 is not among the 162 genes tested);
+  - (c) start-proximal "<150 nt" -> "≤150 nt" (the rule as coded and plotted);
+  - (d) name the test as two-sided;
+  - add n, the error-bar definition and the measure of centre (editor).
+
 ## Extended Data
 - Extended Data Figs 8-10 renumbered to follow their first citation in the Results (author checklist: ED Fig. 10 was cited before 8 and 9): NMDetective-B+ 10 -> 8, gnomAD score distributions/sensitivity 8 -> 9, inheritance/ClinGen 9 -> 10. Repository scripts (`supplementary/extended/extended_data_e8-e10.py`) and outputs (`manuscript/extended/FigE8-10`, source data) renamed to match.
 - Text: main text, Methods, Supplementary Notes and legends: Extended Data Fig. 10 -> 8, 8 -> 9, 9 -> 10.

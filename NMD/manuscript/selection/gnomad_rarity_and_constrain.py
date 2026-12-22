@@ -20,6 +20,7 @@ from NMD.config import (
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
 )
+from NMD.manuscript import figstyle
 from NMD.manuscript.output import get_paths
 
 
@@ -240,117 +241,80 @@ def process_data(source_data_path=None, regenerate=True):
 
 
 def plot_from_table(composition: pd.DataFrame, tests: pd.DataFrame):
-    """Plot AI-category composition for rare and common PTCs within LOEUF strata."""
-    fig, ax = plt.subplots(figsize=(7, 15))
-    x_positions = np.array([0, 1, 2.7, 3.7])
-    bar_width = 0.72
+    """Fig. 6d: NMDetective-AI class of rare and common gnomAD PTCs in constrained (LOEUF decile
+    0-1) and less constrained (2-9) genes; two-sided Fisher's exact test on triggering vs evading
+    counts, rare vs common, within each stratum."""
+    fig, ax = figstyle.figure("Fig6", "d")
+    x_positions = np.array([0, 1, 2.6, 3.6])
+    bar_width = 0.75
     bottom = np.zeros(len(GROUP_ORDER))
     evading_threshold = composition["evading_threshold"].iloc[0]
     triggering_threshold = composition["triggering_threshold"].iloc[0]
+    fmt = lambda v: f"{v:.2f}".replace("-", "\u2212")
     legend_labels = {
-        "Evading": f"Evading (≤ {evading_threshold:.2f})",
-        "Intermediate": f"Intermediate ({evading_threshold:.2f} to {triggering_threshold:.2f})",
-        "Triggering": f"Triggering (≥ {triggering_threshold:.2f})",
+        "Evading": f"Evading (\u2264 {fmt(evading_threshold)})",
+        "Intermediate": f"Intermediate",
+        "Triggering": f"Triggering (\u2265 {fmt(triggering_threshold)})",
     }
 
-    totals = []
-    for constraint_group, frequency in GROUP_ORDER:
-        row = composition[
-            composition["constraint_group"].eq(constraint_group)
-            & composition["frequency"].eq(frequency)
-        ]
-        totals.append(int(row["total"].iloc[0]))
+    def _row(constraint_group, frequency):
+        return composition[composition["constraint_group"].eq(constraint_group)
+                           & composition["frequency"].eq(frequency)]
 
+    totals = [int(_row(c, f)["total"].iloc[0]) for c, f in GROUP_ORDER]
     for category in AI_CATEGORIES:
-        values = []
-        for constraint_group, frequency in GROUP_ORDER:
-            row = composition[
-                composition["constraint_group"].eq(constraint_group)
-                & composition["frequency"].eq(frequency)
-                & composition["ai_category"].eq(category)
-            ]
-            values.append(float(row["percentage"].iloc[0]))
-        values = np.asarray(values)
-        ax.bar(
-            x_positions,
-            values,
-            bar_width,
-            bottom=bottom,
-            color=COLORS[category],
-            label=legend_labels[category],
-        )
+        values = np.array([float(_row(c, f).loc[lambda d: d["ai_category"].eq(category), "percentage"].iloc[0])
+                           for c, f in GROUP_ORDER])
+        ax.bar(x_positions, values, bar_width, bottom=bottom, color=COLORS[category],
+               label=legend_labels[category], linewidth=0)
         for x_position, start, value in zip(x_positions, bottom, values):
             if value >= 7:
-                ax.text(
-                    x_position,
-                    start + value / 2,
-                    f"{value:.1f}%",
-                    ha="center",
-                    va="center",
-                    fontsize=14,
-                    color="white" if category == "Triggering" else "black",
-                )
+                ax.text(x_position, start + value / 2, f"{value:.1f}%", ha="center", va="center",
+                        fontsize=figstyle.SMALL_PT, color="white" if category == "Triggering" else "black")
         bottom += values
 
     for pair_index, constraint_group in enumerate(CONSTRAINT_GROUPS):
         x_left, x_right = x_positions[pair_index * 2:pair_index * 2 + 2]
         test = tests[tests["constraint_group"].eq(constraint_group)].iloc[0]
-        ax.plot([x_left, x_left, x_right, x_right], [102, 104, 104, 102], color="black", linewidth=1)
-        ax.text(
-            (x_left + x_right) / 2,
-            105,
-            f"OR={test['odds_ratio']:.2f}\np={test['p_value']:.2g}",
-            ha="center",
-            va="bottom",
-            fontsize=12,
-            color=COLORS["Triggering"],
-        )
+        ax.plot([x_left, x_left, x_right, x_right], [101.5, 103, 103, 101.5], color="black",
+                linewidth=figstyle.LINE_PT, clip_on=False)
+        ax.text((x_left + x_right) / 2, 104, f"OR = {test['odds_ratio']:.2f}\nP = {figstyle.format_p(test['p_value'])}",
+                ha="center", va="bottom", fontsize=figstyle.BASE_PT)
 
-    labels = [
-        f"{frequency}\n(n={total:,})"
-        for (_, frequency), total in zip(GROUP_ORDER, totals)
-    ]
-    ax.set_xticks(x_positions)
-    ax.set_xticklabels(labels, fontsize=12, rotation=90, ha="center", va="top")
-    ax.text(0.5, -0.13, "More constrained\nLOEUF 0-1", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
-    ax.text(3.2, -0.13, "Less constrained\nLOEUF 2-9", transform=ax.get_xaxis_transform(), ha="center", fontsize=12, fontweight="bold")
-    ax.axvline(1.85, color="#777777", linewidth=1, linestyle="--")
-    ax.set_ylabel("NMDetective-AI classification (%)", fontsize=17, fontweight="bold")
-    ax.set_ylim(0, 114)
-    ax.set_title(
-        "NMD selection by variant frequency\nand gene constraint",
-        fontsize=19,
-        fontweight="bold",
-        y=1.07,
-    )
-    ax.legend(
-        loc="lower center",
-        bbox_to_anchor=(0.5, 1.015),
-        ncol=3,
-        frameon=True,
-        fontsize=11,
-    )
-    ax.grid(axis="y", alpha=0.25)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    plt.tight_layout(rect=(0, 0.02, 1, 0.98))
+    ax.set_xticks(x_positions, [f"{f}\n(n = {t:,})" for (_, f), t in zip(GROUP_ORDER, totals)])
+    for x_mid, label in ((0.5, "LOEUF 0\u20131\n(more constrained)"), (3.1, "LOEUF 2\u20139\n(less constrained)")):
+        ax.annotate(label, xy=(x_mid, 0), xycoords=("data", "axes fraction"), xytext=(0, -20),
+                    textcoords="offset points", ha="center", va="top", fontsize=figstyle.BASE_PT)
+    ax.axvline(1.8, color="#777777", linewidth=figstyle.LINE_PT, linestyle="--")
+    ax.set_ylabel("NMDetective-AI class (%)")
+    ax.set_ylim(0, 100)
+    ax.set_yticks([0, 25, 50, 75, 100])
+    ax.set_xlim(-0.55, 4.15)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles[::-1], labels[::-1], loc="outside upper center", ncol=1, handlelength=1.0)
+
+    figstyle.attach_data(fig, {
+        "6d": composition[["constraint_group", "frequency", "ai_category", "count", "total", "percentage"]].rename(
+            columns={"constraint_group": "LOEUF decile group", "ai_category": "NMDetective-AI class",
+                     "count": "PTCs", "total": "PTCs in group", "percentage": "percent of group"}),
+        "6d test": tests.assign(test="two-sided Fisher's exact test").rename(columns={
+            "constraint_group": "LOEUF decile group", "odds_ratio": "odds ratio", "p_value": "P"}),
+    })
     return fig
 
 
-def main(figure_label=None, figure_number=None, regenerate=True):
-    """Generate Fig. 8d and its source-data workbook."""
+def main(figure_label=None, figure_number=None, regenerate=False):
+    """Generate Fig. 6d (the source data workbook is only written when regenerate is True)."""
     paths = get_paths(
         SCRIPT_NAME,
-        figure_label=figure_label,
-        figure_number=figure_number,
+        figure_label=figure_label or "Fig6d",
+        figure_number=figure_number or "Fig6",
         source_data_ext=".xlsx",
     )
     composition, tests = process_data(paths.source_data, regenerate=regenerate)
     fig = plot_from_table(composition, tests)
-    fig.savefig(paths.figure_png, dpi=DPI, bbox_inches="tight")
-    fig.savefig(paths.figure_pdf, bbox_inches="tight")
-    plt.close(fig)
-    logger.success(f"Saved Fig. 8d to {paths.figure_png}")
+    pdf = figstyle.save(fig, "Fig6", "d")
+    logger.success(f"Fig. 6d saved: {pdf}")
 
 
 if __name__ == "__main__":
