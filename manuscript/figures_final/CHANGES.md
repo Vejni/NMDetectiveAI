@@ -131,3 +131,12 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - b: the lines joining the points are removed (Ignasi). They joined the libraries in alphabetical order of exon length, so they looked random. Linear fits kept. The x-axis states which library each index 1–9 is.
 - c: the key gave one DMS slope and one TCGA slope, taken from the 125–250 bp panel only. Each panel now prints its own slopes per 100 nt, with r and n, above the plot.
 - Text: ED 6 legend. Defines the error bars, fits and CI band; gives the TCGA exon-length windows; n per panel.
+
+### Extended Data Fig. 7
+- Rebuilt at 180 × 158 mm in Arial 5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE7.xlsx`). Plot titles removed. Cluster profiles drawn in the NMDetective-AI colour. Plotted values unchanged.
+- a: n minigenes per group added (11 NMD-evading, 111 NMD-triggering). The y-axis now reaches the top whisker; the submitted axis stopped at 0.6 and cut it. Ignasi asked whether the acceptor group has data: it does, with scores near 0 (medians about 0.002).
+- b–d: x-axis relabelled "Scaled start-proximal CDS position" (was "Normalized CDS position"). It covers the first 83 codons of each CDS, scaled per gene.
+- e, f: n positions per stop codon (e) and per intercistronic distance (f) added in the keys (editor: exact n).
+- g: n per codon (33–408), with total variants and genes (editor: exact n). Medians in black; the default orange was hard to see.
+- h: tick labels give the reference nucleotide ("+1 A"). The colour bar is labelled as a coefficient.
+- Text: ED 7 legend rewritten in the new panel order, with h added. The colour sentence is corrected: red is a higher RNA level; the submitted text said "(more NMD)". Error bars, box plots and n are defined.
