@@ -1,0 +1,109 @@
+# Extended Data Fig. 2 layout (mm, top-left origin).
+figure: FigE2
+width_mm: 180
+height_mm: 185
+max_height_mm: 185
+allowed_images: 0
+panels:
+  - name: key1
+    x: 0
+    y: 0
+    w: 180
+    h: 4
+    letters: []
+  - name: a
+    x: 0
+    y: 4
+    w: 59
+    h: 31
+    letters: [[a, 0, 0]]
+  - name: b
+    x: 60
+    y: 4
+    w: 59
+    h: 31
+    letters: [[b, 0, 0]]
+  - name: c
+    x: 120
+    y: 4
+    w: 60
+    h: 31
+    letters: [[c, 0, 0]]
+  - name: d
+    x: 0
+    y: 36
+    w: 59
+    h: 31
+    letters: [[d, 0, 0]]
+  - name: e
+    x: 60
+    y: 36
+    w: 59
+    h: 31
+    letters: [[e, 0, 0]]
+  - name: f
+    x: 120
+    y: 36
+    w: 60
+    h: 31
+    letters: [[f, 0, 0]]
+  - name: g
+    x: 0
+    y: 68
+    w: 59
+    h: 31
+    letters: [[g, 0, 0]]
+  - name: h
+    x: 60
+    y: 68
+    w: 59
+    h: 31
+    letters: [[h, 0, 0]]
+  - name: i
+    x: 120
+    y: 68
+    w: 60
+    h: 31
+    letters: [[i, 0, 0]]
+  - name: j
+    x: 0
+    y: 100
+    w: 56
+    h: 34
+    letters: [[j, 0, 0]]
+  - name: k
+    x: 57
+    y: 100
+    w: 56
+    h: 34
+    letters: [[k, 0, 0]]
+  - name: l
+    x: 114
+    y: 100
+    w: 66
+    h: 34
+    letters: [[l, 0, 0]]
+  - name: key2
+    x: 0
+    y: 136
+    w: 180
+    h: 4
+    letters: []
+  - name: m
+    x: 0
+    y: 140
+    w: 59
+    h: 45
+    letters: [[m, 0, 0]]
+  - name: n
+    x: 60
+    y: 140
+    w: 59
+    h: 45
+    letters: [[n, 0, 0]]
+  - name: o
+    x: 120
+    y: 140
+    w: 60
+    h: 45
+    letters: [[o, 0, 0]]

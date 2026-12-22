@@ -98,3 +98,11 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Count bars drawn in greys (all variants, SNVs, indels), defined in a key. They had used the same pink and blue as the NMD-evading and NMD-triggering lines, and no key covered the bars.
 - Cohort names moved into the y-axis labels. Count axes use millions/thousands instead of 1e6/1e4. Step labels each fit on one line.
 - Source Data: one sheet per panel, including the step labels as plotted.
+
+### Extended Data Fig. 2
+- Rebuilt at 180 × 185 mm in Arial 5–6 pt from the submitted Source Data (`manuscript/extended/source_data/FigE2.xlsx`). Plot titles removed; cohort names moved into the y-axis labels. Plotted values unchanged.
+- c, f, i: the group labelled "Penultimate exon" is the 55-nt rule (the `Penultimate_Exon` flag comes from `X55_nt`), so it is relabelled "55-nt rule". PTCs per group added under each label (editor: exact n for 2c, f, i).
+- j–l: y-axis relabelled "Raw NMD efficiency"; it was labelled "Normalized", but the plotted column is the raw NMDeff. "Spearman r" becomes ρ, and P (two-sided) and n are added from the submitted statistics sheet.
+- j–l: colour scale fixed at 1–400 PTCs per hexagon for all three cohorts. Each panel had its own scale, and only one colour bar was shown.
+- m–o: first expression bin relabelled "<5" TPM; it was labelled "1–5", but the bin is [−∞, 5). PTCs per bin added under each label (editor: exact n for 2m–o). y-axis "Normalized NMD efficiency" becomes "NMD efficiency or prediction", since the panels also show raw efficiency and predictions. The somatic <5 TPM bin (n = 5) overlays its points (journal: points shown when n ≤ 10).
+- Text: ED 2 legend. Normalization sets the mean of last-exon PTCs to −0.5 and of rule-triggering PTCs to 0.5; values are not bounded by ±0.5 as the legend said.

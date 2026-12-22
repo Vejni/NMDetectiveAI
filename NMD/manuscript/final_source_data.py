@@ -107,6 +107,7 @@ CONTENTS = {
     "Fig5": [_fig5a_library_counts, "b", "c", "d", "e", "g", "h"],  # 5f blots: Fig5f_uncropped_blots.pdf
     "Fig6": ["a", "b", "c", "d", "e", "f", "g", "h"],
     "FigE1": ["a", "b", "c"],
+    "FigE2": ["a", "d", "g", "j", "k", "l", "m", "n", "o"],  # a, d, g carry the sheets of a-c, d-f, g-i
 }
 
 
