@@ -55,3 +55,7 @@ venv/
 *.swo
 .git.old/
 .gitignore.old
+
+# ── Local manuscript material ────────────────────────────────────────────
+manuscript/Westerns/
+manuscript/figshare/
