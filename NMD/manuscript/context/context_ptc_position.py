@@ -10,6 +10,7 @@ are shown.
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.lines as mlines
 from loguru import logger
 
 from NMD.config import RAW_DATA_DIR
@@ -24,7 +25,9 @@ GENES_139_FILE = RAW_DATA_DIR / "DMS" / "genes_139.csv"
 # ── Visual ────────────────────────────────────────────────────────────────────
 BOX_COLOR = "#b3b3b3"
 TREND_COLOR = "#022778"
-Y_LIM = (-2.5, 2.0)   # covers every whisker (lowest -2.38)
+Y_LIM = (-2.5, 2.85)   # covers every whisker (lowest -2.38) and the two n rows above them
+N_ROWS_Y = (2.0, 2.4)   # n per box, alternating between these two heights
+N_PT = 5.0   # n labels, journal minimum
 ROLLING_WINDOW = 7   # positions for the smoothed median trend
 
 
@@ -85,13 +88,18 @@ def plot_ptc_position(data: pd.DataFrame):
     ax.plot(range(len(positions)), trend, color=TREND_COLOR, linewidth=1.5, zorder=3,
             label=f"Rolling median of\nbox medians\n(window = {ROLLING_WINDOW})")
     ax.axhline(y=0, color="red", linestyle="--", linewidth=lw, zorder=0)
+    for x, n in enumerate(ns.astype(int)):
+        ax.text(x, N_ROWS_Y[x % 2], str(n), ha="center", va="bottom", fontsize=N_PT)
 
     # Codon numbering as submitted (PTCposition - 1), every fifth position labelled
     ax.set_xticks(range(len(positions)))
     ax.set_xticklabels([str(p - 1) if idx % 5 == 0 else "" for idx, p in enumerate(positions)])
     fig.legend(loc="outside right upper", frameon=False, handlelength=1.5)
+    fig.legend(handles=[mlines.Line2D([], [], linestyle="none")],
+               labels=["Numbers above\nboxes: n PTC\nvariants per box"], loc="outside right lower",
+               handlelength=0, handletextpad=0, frameon=False)
     ax.set_ylim(Y_LIM)
-    ax.set_xlim(-0.5, len(positions) - 0.5)
+    ax.set_xlim(-1.0, len(positions) - 0.5)   # room for the first n label
     ax.set_xlabel("PTC position (codon)")
     ax.set_ylabel("Observed − predicted\nRNA level")
 

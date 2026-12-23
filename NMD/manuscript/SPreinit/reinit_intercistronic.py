@@ -80,9 +80,9 @@ def plot_intercistronic(data: pd.DataFrame):
     ax.text(0.02, 0.97, f"r = {r:.2f}, P = {figstyle.format_p(p)} (n = {len(valid)})",
             transform=ax.transAxes, va="top", fontsize=figstyle.BASE_PT)
 
-    ax.set_xlabel("Intercistronic distance (codons)")
+    ax.set_xlabel("Intercistronic distance in codons (n per box)")
     ax.set_ylabel("AUG-driven RNA stabilisation")
-    ax.set_xticks(positions, [str(d) for d in positions])
+    ax.set_xticks(positions, [f"{d}\n({len(v)})" for d, v in zip(positions, box_data)])
     ax.set_ylim(-0.6, 1.7)
     cbar = fig.colorbar(sc, ax=ax, pad=0.01, fraction=0.04, aspect=15)
     cbar.set_label("uORF length (codons)")

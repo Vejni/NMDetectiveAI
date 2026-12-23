@@ -10,6 +10,7 @@ error. Only NMD-sensitive variants (fitness_gene_specific < 0) are shown.
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.lines as mlines
 import matplotlib.patches as mpatches
 from Bio.Data.CodonTable import standard_dna_table
 from loguru import logger
@@ -24,8 +25,9 @@ SCRIPT_NAME = "context_upstream_codon"
 GENES_139_FILE = RAW_DATA_DIR / "DMS" / "genes_139.csv"
 
 # ── Visual ────────────────────────────────────────────────────────────────────
-Y_LIM = (-3, 2.0)
+Y_LIM = (-3, 2.7)   # headroom for the n written above each upper whisker
 AA_ROW_OFFSET_PT = 15.5
+N_PT = 5.0   # n labels, journal minimum
 
 # ── Amino acid biochemical groups and colours ─────────────────────────────────
 _AA_GROUPS: dict[str, str] = {
@@ -111,6 +113,11 @@ def plot_upstream_codon(data: pd.DataFrame):
 
     ax.axhline(y=0, color="red", linestyle="--", linewidth=lw, zorder=0)
 
+    # n per box, written vertically just above the upper whisker
+    for x, (d, w) in enumerate(zip(box_data, bp["whiskers"][1::2])):
+        ax.text(x, w.get_ydata()[1] + 0.08, str(len(d)), rotation=90, ha="center", va="bottom",
+                fontsize=N_PT)
+
     ax.set_xticks(range(len(ordered_codons)))
     ax.set_xticklabels(ordered_codons, rotation=90, fontsize=figstyle.SMALL_PT)
     ax.set_xlim(-0.5, len(ordered_codons) - 0.5)
@@ -131,6 +138,9 @@ def plot_upstream_codon(data: pd.DataFrame):
     ]
     fig.legend(handles=handles, title="Amino-acid property", loc="outside right upper",
                handlelength=1.0, handleheight=0.8, frameon=False)
+    fig.legend(handles=[mlines.Line2D([], [], linestyle="none")],
+               labels=["Numbers above\nboxes: n PTC\nvariants per box"], loc="outside right lower",
+               handlelength=0, handletextpad=0, frameon=False)
 
     sec.set_xlabel("Codon upstream of the PTC")
     ax.set_ylabel("Observed − predicted\nRNA level")

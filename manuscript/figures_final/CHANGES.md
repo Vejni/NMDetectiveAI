@@ -61,6 +61,7 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - 5f: Western blot rebuilt from the uncropped scans (`manuscript/Westerns/`) at native resolution (≥300 ppi), with lane, replicate and 46/42 kDa marker labels as vector text (author checklist: replicates, loading control, MW markers). The uncropped blots, with crop boxes and markers, are in `source_data/Fig5f_uncropped_blots.pdf` (author checklist).
 - 5h (position): y axis extended to -2.5 so that no whisker is clipped (the lowest whisker ends at -2.38; the submitted limit of -1.5 cut 44 of the 83). The rolling-median key moved beside the axes, where it no longer covers boxes.
 - 5g: key moved beside the axes, where it no longer covers boxes.
+- 5c, 5g, 5h: n printed for every box (5c in brackets under each distance; 5g above each upper whisker; 5h in two alternating rows above the boxes), with a key explaining the numbers. Box plots must show sample sizes (author checklist). The values are already in the Source Data box sheets.
 - 5a: library size 1,184 PTC variants (was 1,185, which counted the wild-type row; 2b and 4a count PTCs only), from `data/raw/DMS/BRCA1_SPR.csv`.
 - Text: Results and Supplementary Notes, reinitiation: "1,185" variants -> 1,184.
 - Text: Results and Supplementary Notes, qPCR validation: r = 0.82 -> 0.83, and the Fig. 5e legend "22 variants" -> "21 variants".
