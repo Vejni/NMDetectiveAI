@@ -1,4 +1,9 @@
-# NMDetective-AI
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logos/NMDetective-AI_logo_white.svg">
+    <img src="logos/NMDetective-AI_logo.svg" alt="NMDetective-AI" width="420">
+  </picture>
+</h1>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
@@ -14,6 +19,7 @@ NMDetective-AI is a deep learning model that predicts NMD efficiency for prematu
 │   └── NMDetectiveBPlus.json        <- Fitted NMDetective-B+ parameters
 │
 ├── hub/                             <- Hugging Face model cards (NMDetective-AI, NMDetective-BPlus)
+├── logos/                           <- NMDetective-AI logo (SVG; *_white for dark backgrounds)
 │
 ├── NMD/                             <- Main Python package
 │   ├── config.py                    <- Paths, seeds, and global constants

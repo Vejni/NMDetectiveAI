@@ -14,6 +14,7 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - 1a: TCGA germline moved from "Test" to the training/validation boxes, and all counts updated (training 6,815 SNVs + 6,345 indels, validation 579 + 420, test 664 SNVs). The panel showed germline TCGA as a test set, which does not match how the model was trained or the counts in the Results.
 - 1a: GTEx people icon redrawn from plain shapes; it was draw.io's Cisco SAFE stencil (vendor artwork), flagged under third-party rights in the author checklist. The Orthrus logo is kept, credited in the legend.
 - 1a: NMDeff formula redrawn as text instead of an embedded MathJax bitmap (vector-text requirement).
+- 1a: model output shown as the NMDetective-AI logo (vector) instead of the word "NMDeff"; Orthrus logo at half size, so the fine-tuned model, not the base model, is the focus; test-set box now headed "GTEx" with "Test" inside, like the TCGA training and validation box. Briefing figure rebuilt from it.
 - 1b: marker added for the selected checkpoint (step 34, lowest validation loss). The legend claimed early stopping at step 42, which matches neither the training log nor the curve.
 - 1c: value labels moved above each bar's points instead of sitting on the bar; model/metric key moved into the panel. At 180 mm the old labels overlapped ("0.69"/"0.70") and the symbols were defined only in the legend text.
 
