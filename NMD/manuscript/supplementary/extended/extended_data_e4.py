@@ -185,6 +185,28 @@ def _replicate_panel(panel, observations, statistics, library, ylabel, title):
     return fig
 
 
+LONG_EXON = "Long exon DMS\n(BRCA1)"
+
+
+def _long_exon_nine_lengths(all_obs, all_stats, filt_obs, filt_stats, stop_obs, stop_stats):
+    """Replace the long-exon rows (panels e, j, m) with values recomputed without the 2,000-nt
+    library, which was dropped from the experiment. The other libraries keep the submitted values;
+    recomputing from the raw tables reproduces those exactly."""
+    def swap(submitted, recomputed, key, columns):
+        new = recomputed.loc[recomputed[key].eq(LONG_EXON), columns]
+        return pd.concat([submitted.loc[submitted[key].ne(LONG_EXON), columns], new], ignore_index=True)
+
+    obs_cols = ["replicate_x", "replicate_y", "dataset", "pair_label", "pair_index"]
+    stat_cols = ["dataset", "pair_label", "pair_index", "spearman_rho"]
+    a_obs, a_stats = replicate_correlations.process_data(min_output_reads=None)
+    f_obs, f_stats = replicate_correlations.process_data(min_output_reads=10)
+    s_obs, s_stats = stop_codon_levels.process_data()
+    return (swap(all_obs, a_obs, "dataset", obs_cols), swap(all_stats, a_stats, "dataset", stat_cols),
+            swap(filt_obs, f_obs, "dataset", obs_cols), swap(filt_stats, f_stats, "dataset", stat_cols),
+            swap(stop_obs, s_obs, "panel", ["panel", "stop_type", "RNA_level"]),
+            swap(stop_stats, s_stats, "panel", ["panel", "test_stop", "fold_change", "pvalue"]))
+
+
 def _mann_whitney_u(data, stop):
     """U statistic of the two-sided Mann-Whitney test of `stop` against UGG (the submitted P values)."""
     from scipy.stats import mannwhitneyu
@@ -276,6 +298,8 @@ def main_final():
 
     source = PROJ_ROOT / "manuscript" / "extended" / "source_data" / "FigE4.xlsx"
     all_obs, all_stats, filt_obs, filt_stats, stop_obs, stop_stats = _load_source_data(source)
+    all_obs, all_stats, filt_obs, filt_stats, stop_obs, stop_stats = _long_exon_nine_lengths(
+        all_obs, all_stats, filt_obs, filt_stats, stop_obs, stop_stats)
     i_obs, i_stats, n_genes = _start_prox_96()
     filt_obs = pd.concat([filt_obs.loc[filt_obs["dataset"].ne(START_PROX)], i_obs], ignore_index=True)
     filt_stats = pd.concat([filt_stats.loc[filt_stats["dataset"].ne(START_PROX)], i_stats], ignore_index=True)

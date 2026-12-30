@@ -20,6 +20,10 @@ PANEL_SPECS = (
 )
 
 
+# Libraries dropped from the experiment: in tmp_LER.csv sublib 6 is the 2,000-nt exon (0 = 125 nt)
+EXCLUDE = {"tmp_LER.csv": ("sublib", 6)}
+
+
 def _format_pvalue(pvalue):
     """Format a p-value to two significant figures as in the R analysis."""
     return f"{pvalue:.2g}"
@@ -31,6 +35,9 @@ def process_data():
     statistics = []
     for panel, filename, fitness_column, filter_column in PANEL_SPECS:
         data = pd.read_csv(RAW_DATA_DIR / "DMS" / filename)
+        if filename in EXCLUDE:
+            column, value = EXCLUDE[filename]
+            data = data.loc[data[column].ne(value)]
         data = data.loc[data["stop_type"].ne("0")].dropna(
             subset=["stop_type", fitness_column]
         ).copy()

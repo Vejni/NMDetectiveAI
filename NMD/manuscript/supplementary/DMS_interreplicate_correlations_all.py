@@ -53,6 +53,8 @@ DATASETS = (
         "fitness": ("fitness_r1", "fitness_r2", "fitness_r3"),
         "counts": ("output1A", "output2A", "output3A"),
         "position": (0, 4),
+        # The 2,000-nt library was dropped from the experiment (the nine analysed lengths, as in LE.csv)
+        "exclude": {"exon_length": "2000bps"},
     },
 )
 
@@ -62,6 +64,8 @@ def _load_dataset(config):
     data = pd.read_csv(DMS_DIR / config["file"])
     if config.get("quality_genes_only"):
         data = data.loc[data["quality_genes"].eq("good")].copy()
+    for column, value in config.get("exclude", {}).items():
+        data = data.loc[data[column].ne(value)].copy()
     return data
 
 

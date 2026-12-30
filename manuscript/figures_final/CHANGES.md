@@ -33,7 +33,8 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - Text: Supplementary Methods, 4PL paragraph: parameters renamed to lower case a, d, c, b and their descriptions corrected (A was described as the minimum asymptote and D as the maximum; in y = d + (a − d)/(1 + (x/c)^b), a is the upstream plateau and d the junction-proximal plateau).
 
 ## Figure 3
-- 3a Source Data: library labels corrected to Oxford Nanopore for all exon lengths (they said Illumina), and the 2,000-nt row gives its own 150 PTCs, marked excluded from analysis (it gave 1,131, the whole table).
+- 3a Source Data: library labels corrected to Oxford Nanopore for all exon lengths (they said Illumina).
+- 3a, 3c: the 2,000-nt library removed (Ignasi: it was dropped from the experiment, and no analysis uses it). 3a no longer draws its exon bar, and its Source Data row is gone; 3c x-axis ticks are now at the nine measured exon lengths (it had an empty 2,000 tick).
 - 3b: one shared key instead of a five-line key in each facet. Each facet now prints its own n and fits as text: the DMS and TCGA fits at the top, the NMDetective-AI agreement at the bottom. The old keys covered data, and TCGA n was not given anywhere.
 - 3b-c: "AI predictions", "AI prediction" and "AI raw-DMS ρ / AI LOESS shape r²" now read "NMDetective-AI" and "NMDetective-AI vs DMS: ρ, shape r²". 3c also uses one key and one marker per series in both rows; DMS and NMDetective-AI used to change marker between the intercept and slope rows.
 - 3d: labels moved off their exons, with leader lines. Centred on the points, they hid the BRCA2 ex9/ex10 circles, and "ACTB CDS ex3" was cut off at the right edge. The colour bar is now labelled 500-10,000 instead of 10³/10⁴, and it is vector (it was rasterized).
@@ -120,6 +121,7 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 - a–j: per-pair ρ now written in the panel in the pair's colour, with n (editor: exact n). The old key showed invisible markers. The two rows are labelled in the y-axis ("All variants", "≥10 output reads"), and library names appear once, above a–e.
 - i: recomputed from the raw start-proximal data (`data/raw/DMS/genes_139.csv`) on the 96 analysed genes used in the text and Figs 4–5 (gene list from the submitted Fig. 4f Source Data). Ignasi's comment asked for "96" in the title. The submitted panel used the 103 genes flagged good quality, which include 7 later dropped because >50% of their variants exceed wild-type fitness (ATR, ATRX, MGA, MLH1, NCOR1, NIPBL, SMARCA4). ρ = 0.80/0.78/0.81 (n = 6,359/6,023/6,297); the submitted values were 0.80/0.77/0.80 (n = 6,786/6,436/6,716). d keeps the 103 genes and says so in its title.
 - k–m: y-axis limited to the whisker range (Ignasi: "points look too compressed" in 4m). The old axis spanned all values, but outliers were not drawn. P values written as × 10⁻ⁿ; n per stop codon added (editor: exact n for 4k–m). The UGG control is light grey; it was a dark grey close to UAG's.
+- e, j, m: the 2,000-nt long-exon library removed (dropped from the experiment; Fig. 3, Extended Data Fig. 6 and the text use the nine other lengths). These panels drew all ten libraries from `ONT_tbl.csv` and `tmp_LER.csv`. Recomputed from those files without it, which reproduces the submitted values exactly when it is kept. e: ρ = 0.87/0.88/0.81 (n = 721/721/968), was 0.86/0.86/0.80 (870/870/1,117); j: 0.87/0.88/0.81 (711/709/949), was 0.86/0.86/0.80 (860/858/1,098); m: UGG n = 327 (was 377), FC 0.66/0.65/0.69 (was 0.67/0.67/0.71), P = 2.9 × 10⁻²⁴/6.6 × 10⁻²²/2.9 × 10⁻²⁰ (was 3.8 × 10⁻²⁷/8.4 × 10⁻²⁵/4.8 × 10⁻²²).
 
 ### Extended Data Fig. 5
 - Rebuilt at 180 × 147 mm in Arial 5.5–7 pt from the submitted Source Data (`manuscript/extended/source_data/FigE5.xlsx`). Plot titles replaced by gene names, and one shared key. Boundary lines are grey in all panels. Plotted values unchanged.
@@ -175,3 +177,9 @@ One line per change we made, with the reason. Checks that found nothing wrong ar
 
 ### Test statistics (ED 4, ED 10)
 - ED 4k–m: Mann–Whitney U printed with each FC and P; ED 10c: U printed for Test 1 and Test 2; ED 10d: Fisher odds ratio printed with P. The checklist asks for the test statistic with each P. All are recomputed from the plotted values and give exactly the submitted P values. Added to the legends and the Source Data test sheets.
+
+### Supplementary Tables
+- Table S3: the 150 rows of the 2,000-nt long-exon library removed (dropped from the experiment). It now has the 981 variants analysed (identical to `data/raw/DMS/LE.csv`).
+
+### Raw data (shared on Figshare)
+- `data/raw/DMS/ONT_tbl.csv` (1,131 -> 981 rows) and `tmp_LER.csv` (1,508 -> 1,308) no longer carry the 2,000-nt long-exon library, so all three long-exon files hold the same nine exon lengths. `LE.csv` is unchanged; it never had it. Sublibrary numbering keeps its gap, as `LE.csv` already does. Rebuilding Fig. 3 and Extended Data Fig. 4 from the trimmed files reproduces them exactly.

@@ -60,25 +60,18 @@ def _fig2bc_library_counts() -> dict[str, pd.DataFrame]:
 
 
 def _fig3a_library_counts() -> dict[str, pd.DataFrame]:
-    """Fig. 3a: PTCs per exon length in the BRCA1 long-exon library as sequenced (n = 981).
-    All ten exon lengths were sequenced by Oxford Nanopore (ONT_tbl.csv). The 2,000-nt library was
-    excluded before analysis (no analysis index in ONT_tbl.csv, absent from LE.csv), so n = 981
-    covers the other nine."""
+    """Fig. 3a: PTCs per exon length in the BRCA1 long-exon library (n = 981), Oxford Nanopore.
+    The nine exon lengths drawn; the 2,000-nt library was dropped from the experiment and is not
+    shown (it is absent from LE.csv)."""
     from NMD.config import RAW_DATA_DIR
 
     raw = pd.read_csv(RAW_DATA_DIR / "DMS" / "LE.csv")
-    ont = pd.read_csv(RAW_DATA_DIR / "DMS" / "ONT_tbl.csv")
     counts = raw["exon_length"].str.replace("bps", "").astype(int).value_counts().sort_index()
-    excluded = int(ont["exon_length"].eq("2000bps").sum())
     table = pd.DataFrame({"Exon length (nt)": counts.index, "PTCs sequenced": counts.to_numpy(),
                           "Library": "BRCA1 minigene, Oxford Nanopore"})
-    table = pd.concat([table, pd.DataFrame([
-        {"Exon length (nt)": 2000, "PTCs sequenced": excluded,
-         "Library": "BRCA1 minigene, Oxford Nanopore; excluded from analysis (n = 981 covers the other nine)"},
-        {"Exon length (nt)": "Shown in panel (n)", "PTCs sequenced": int(counts.sum()),
-         "Library": "Nine analysed exon lengths"},
-    ])], ignore_index=True).sort_values("Exon length (nt)", key=lambda s: pd.to_numeric(s, errors="coerce"),
-                                        na_position="last", kind="stable", ignore_index=True)
+    table = pd.concat([table, pd.DataFrame([{"Exon length (nt)": "Shown in panel (n)",
+                                             "PTCs sequenced": int(counts.sum()),
+                                             "Library": "Nine exon lengths"}])], ignore_index=True)
     return {"3a": table}
 
 

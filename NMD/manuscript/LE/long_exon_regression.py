@@ -322,7 +322,8 @@ def plot_scatter_comparison(results_df):
     for ax in (ax1, ax2):
         ax.grid(True, alpha=0.25)
         ax.yaxis.set_major_locator(plt.MaxNLocator(4))
-    ax2.set_xticks([500, 1000, 1500, 2000, 2500, 3000, 3500])
+    # ticks at the measured exon lengths only (no 2,000-nt library; it was dropped from the experiment)
+    ax2.set_xticks(lengths, [str(v) for v in lengths], rotation=45, ha='right', rotation_mode='anchor')
     fig.legend(*ax1.get_legend_handles_labels(), loc='outside upper center', ncol=3,
                columnspacing=0.8, handlelength=1.6)
 
